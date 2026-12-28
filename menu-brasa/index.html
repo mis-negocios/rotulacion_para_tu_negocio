@@ -32,7 +32,7 @@ main{max-width:640px;margin:auto;padding:12px 12px 130px}
 .orden{background:#171008;border-radius:14px;padding:12px;margin:10px 0}
 .estado{display:inline-block;padding:3px 12px;border-radius:999px;font-weight:800;background:#555}
 .e-Nuevo{background:#c0392b}.e-En{background:#e67e22}.e-Listo{background:#27ae60;font-size:20px}.e-Entregado{background:#2471a3}.e-Cancelado{background:#222;color:#999}
-.acciones{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.acciones{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.acciones button{flex:1;min-height:64px;font-size:20px;padding:16px 12px;border-radius:16px}.acciones button:disabled{opacity:.65;cursor:wait}
 .listoSec{border-color:#27ae60!important;background:#0d2b16}
 small{color:#cbb28a}
 .seccion{font-size:30px;color:#ffb347;text-align:center;margin:34px 0 16px}
@@ -135,6 +135,7 @@ async function enviar(){
 
 /* ===== Panel del dueño ===== */
 let clave=localStorage.getItem("brasa_clave")||"",timer=null,campana=false,conocidos=new Set(),primera=true,audioCtx=null,pendientes=new Set(),repTimer=null;
+let pedidosCache=[],guardando=new Map(),recientes=new Map();
 function abrirPanel(){
  if(!clave){clave=prompt("Clave del dueño:")||"";if(!clave)return;
   localStorage.setItem("brasa_clave",clave);}
@@ -181,13 +182,21 @@ async function cargar(){
  const lista=document.getElementById("lista");
  if(!r.ok){lista.innerHTML=`<p style="text-align:center">Clave no aceptada.
   <button class="btn" onclick="localStorage.removeItem('brasa_clave');clave='';cerrarPanel();abrirPanel()">Escribirla otra vez</button></p>`;return;}
- const pedidos=r.pedidos||[];
+ const pedidos=(r.pedidos||[]).map(p=>{
+  const g=guardando.get(p.folio),rec=recientes.get(p.folio);
+  if(g)return {...p,estado:g.estado};
+  if(rec&&Date.now()-rec.ts<30000&&p.estado!==rec.estado)return {...p,estado:rec.estado};
+  return p;});
+ pedidosCache=pedidos;
+ renderPedidos(pedidos);}
+function renderPedidos(pedidos){
  const nuevos=pedidos.filter(p=>p.estado==="Nuevo"&&!conocidos.has(p.folio));
  pedidos.forEach(p=>conocidos.add(p.folio));
  nuevos.forEach(p=>pendientes.add(p.folio));
  pedidos.filter(p=>p.estado!=="Nuevo").forEach(p=>pendientes.delete(p.folio));
  if(nuevos.length)revisarCampana();
  primera=false;
+ const lista=document.getElementById("lista");
  const activos=pedidos.filter(p=>!["Entregado","Cancelado"].includes(p.estado));
  const listos=activos.filter(p=>p.estado==="Listo");
  const resto=activos.filter(p=>p.estado!=="Listo");
@@ -209,12 +218,34 @@ function ordenHtml(p){
  <b>${p.nombre}</b> · Mesa ${p.mesa} · <span class="estado e-${p.estado.split(" ")[0]}">${p.estado}</span><br>
  ${p.platillos}${p.nota?`<br>📝 ${p.nota}`:""}<br><b>Total $${p.total}</b> <small>${p.fecha}</small>
  <div class="acciones">
+ ${guardando.has(p.folio)?`<button disabled style="background:#888;color:#fff">Guardando…</button>`:`
  ${sig?`<button style="background:${sig==="Listo"?"#27ae60":"#ffb347"};color:${sig==="Listo"?"#fff":"#2a1600"}" onclick="estado('${p.folio}','${sig}')">${etiqueta}</button>`:""}
- ${!["Entregado","Cancelado"].includes(p.estado)?`<button style="background:#c0392b;color:#fff" onclick="cancelar('${p.folio}','${String(p.nombre).replace(/'/g,"")}')">Cancelar</button>`:""}
+ ${!["Entregado","Cancelado"].includes(p.estado)?`<button style="background:#c0392b;color:#fff" onclick="cancelar('${p.folio}','${String(p.nombre).replace(/'/g,"")}')">Cancelar</button>`:""}`}
  </div></div>`;}
-async function estado(folio,estado){reconocer(folio);await post({accion:"estado",token:clave,folio,estado});cargar();}
+async function estado(folio,nuevo){
+ if(guardando.has(folio))return;
+ reconocer(folio);
+ const pedido=pedidosCache.find(p=>p.folio===folio);
+ const anterior=pedido?pedido.estado:null;
+ guardando.set(folio,{estado:nuevo,anterior});
+ if(pedido)pedido.estado=nuevo;
+ renderPedidos(pedidosCache);
+ try{
+  const r=await post({accion:"estado",token:clave,folio,estado:nuevo});
+  if(!r.ok)throw new Error(r.error||"error");
+  guardando.delete(folio);
+  recientes.set(folio,{estado:nuevo,ts:Date.now()});
+  renderPedidos(pedidosCache);
+  cargar();
+ }catch(e){
+  guardando.delete(folio);
+  if(pedido&&anterior)pedido.estado=anterior;
+  renderPedidos(pedidosCache);
+  alert("No se pudo guardar el cambio. Revisa tu internet y toca el botón otra vez.");
+ }}
 async function cancelar(folio,nombre){
+ if(guardando.has(folio))return;
  if(!confirm("¿Cancelar el pedido de "+nombre+"?"))return;
- reconocer(folio);await post({accion:"estado",token:clave,folio,estado:"Cancelado"});cargar();}
+ estado(folio,"Cancelado");}
 if(params.get("dueno")==="1")abrirPanel();
 </script></body></html>
