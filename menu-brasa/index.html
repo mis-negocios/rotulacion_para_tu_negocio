@@ -81,7 +81,10 @@ const IMGS={"tacos": "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAk
 const params=new URLSearchParams(location.search);
 const esDueno=params.get("dueno")==="1";
 let mesa=parseInt(params.get("mesa")||"0",10);
-if(!esDueno&&!(mesa>=1&&mesa<=99)){mesa=parseInt(prompt("¿En qué mesa estás? Escribe el número:")||"1",10)||1;}
+if(mesa>=1&&mesa<=99){try{localStorage.setItem("brasa_mesa",String(mesa));}catch(e){}}
+else if(!esDueno){mesa=parseInt(localStorage.getItem("brasa_mesa")||"0",10);
+ if(!(mesa>=1&&mesa<=99)){mesa=parseInt(prompt("¿En qué mesa estás? Escribe el número:")||"1",10)||1;
+  try{localStorage.setItem("brasa_mesa",String(mesa));}catch(e){}}}
 document.getElementById("mesaBanner").textContent=esDueno?"PANEL DEL DUEÑO":"MESA "+mesa;
 const nombreEl=document.getElementById("nombre");
 nombreEl.value=localStorage.getItem("brasa_nombre")||"";
