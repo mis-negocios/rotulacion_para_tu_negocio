@@ -57,7 +57,7 @@ Quiero el mío</a>
 <div id="panel">
 <h1 style="text-align:center">📋 Pedidos recibidos</h1>
 <div style="text-align:center"><button class="btn2" onclick="cerrarPanel()">← Volver al menú</button>
-<button class="btn" id="campanaBtn" onclick="toggleCampana()">🔔 Campana: sí</button></div>
+<button id="campanaBtn" onclick="activarCampana()" style="display:block;width:100%;max-width:560px;margin:16px auto;padding:22px;font-size:26px;font-weight:900;background:#c0392b;color:#fff;border:4px solid #fff;border-radius:18px">🔔 ACTIVAR CAMPANA<br><small style="color:#fff;font-size:16px">Tócala una vez para que suene con cada pedido nuevo</small></button><div id="campanaEstado" style="text-align:center;font-size:20px;font-weight:800;color:#ff8a75">⚠️ Campana NO activada: no va a sonar</div></div>
 <div id="lista"></div>
 </div>
 
@@ -134,25 +134,48 @@ async function enviar(){
   <button class="btn" style="width:100%" onclick="cerrarModal()">Cerrar</button>`);}}
 
 /* ===== Panel del dueño ===== */
-let clave=localStorage.getItem("brasa_clave")||"",timer=null,campana=true,conocidos=new Set(),primera=true;
+let clave=localStorage.getItem("brasa_clave")||"",timer=null,campana=false,conocidos=new Set(),primera=true,audioCtx=null,pendientes=new Set(),repTimer=null;
 function abrirPanel(){
  if(!clave){clave=prompt("Clave del dueño:")||"";if(!clave)return;
   localStorage.setItem("brasa_clave",clave);}
  document.getElementById("cliente").style.display="none";
  document.getElementById("panel").style.display="block";
  primera=true;cargar();timer=setInterval(cargar,6000);}
-function cerrarPanel(){clearInterval(timer);
+function cerrarPanel(){clearInterval(timer);clearInterval(repTimer);
  document.getElementById("panel").style.display="none";
  document.getElementById("cliente").style.display="block";}
-function toggleCampana(){campana=!campana;
- document.getElementById("campanaBtn").textContent=campana?"🔔 Campana: sí":"🔕 Campana: no";}
-function sonar(){if(!campana)return;try{
- const ctx=new (window.AudioContext||window.webkitAudioContext)();
- [880,1174,880].forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain();
-  o.frequency.value=f;o.connect(g);g.connect(ctx.destination);
-  g.gain.setValueAtTime(.35,ctx.currentTime+i*.22);
-  g.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+i*.22+.2);
-  o.start(ctx.currentTime+i*.22);o.stop(ctx.currentTime+i*.22+.21);});}catch(e){}}
+async function activarCampana(){
+ try{
+  audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
+  await audioCtx.resume();
+  campana=true;
+  const b=document.getElementById("campanaBtn");
+  b.style.background="#27ae60";b.innerHTML="✅ CAMPANA ACTIVADA<br><small style='color:#fff;font-size:16px'>Suena con cada pedido nuevo. Tócala para oírla otra vez</small>";
+  const e=document.getElementById("campanaEstado");e.textContent="🔔 Campana activada: sonará fuerte con cada pedido nuevo";e.style.color="#2ecc71";
+  sonar(true);
+ }catch(err){alert("No se pudo activar el sonido. Sube el volumen y toca otra vez.");}}
+function sonar(prueba){
+ if(!campana||!audioCtx)return;
+ try{
+  if(audioCtx.state==="suspended")audioCtx.resume();
+  const t0=audioCtx.currentTime;
+  [0,.28,.56,.84].forEach((dt,i)=>{
+   const o=audioCtx.createOscillator(),g=audioCtx.createGain();
+   o.type="triangle";o.frequency.value=i%2?1568:1175;
+   o.connect(g);g.connect(audioCtx.destination);
+   g.gain.setValueAtTime(.0001,t0+dt);
+   g.gain.exponentialRampToValueAtTime(.9,t0+dt+.02);
+   g.gain.exponentialRampToValueAtTime(.001,t0+dt+.26);
+   o.start(t0+dt);o.stop(t0+dt+.28);});
+  if(navigator.vibrate)navigator.vibrate([300,120,300,120,500]);
+ }catch(e){}}
+function revisarCampana(){
+ clearInterval(repTimer);
+ if(pendientes.size&&campana){
+  sonar();
+  repTimer=setInterval(()=>{if(pendientes.size)sonar();else clearInterval(repTimer);},4000);
+ }}
+function reconocer(folio){pendientes.delete(folio);if(!pendientes.size)clearInterval(repTimer);}
 async function cargar(){
  let r;try{r=await post({accion:"listar",token:clave});}catch(e){return;}
  const lista=document.getElementById("lista");
@@ -161,7 +184,9 @@ async function cargar(){
  const pedidos=r.pedidos||[];
  const nuevos=pedidos.filter(p=>p.estado==="Nuevo"&&!conocidos.has(p.folio));
  pedidos.forEach(p=>conocidos.add(p.folio));
- if(!primera&&nuevos.length)sonar();
+ nuevos.forEach(p=>pendientes.add(p.folio));
+ pedidos.filter(p=>p.estado!=="Nuevo").forEach(p=>pendientes.delete(p.folio));
+ if(nuevos.length)revisarCampana();
  primera=false;
  const activos=pedidos.filter(p=>!["Entregado","Cancelado"].includes(p.estado));
  const listos=activos.filter(p=>p.estado==="Listo");
@@ -179,7 +204,7 @@ async function cargar(){
 function ordenHtml(p){
  const sig={"Nuevo":"En cocina","En cocina":"Listo","Listo":"Entregado"}[p.estado];
  const etiqueta={"En cocina":"A cocina","Listo":"Marcar listo","Entregado":"El mesero ya lo llevó"}[sig];
- return `<div class="orden">
+ return `<div class="orden" onclick="reconocer('${p.folio}')">
  ${p.estado==="Listo"?`<div style="font-size:24px;font-weight:900;color:#2ecc71">¡LISTO! → Mesa ${p.mesa}, el mesero lo lleva</div>`:""}
  <b>${p.nombre}</b> · Mesa ${p.mesa} · <span class="estado e-${p.estado.split(" ")[0]}">${p.estado}</span><br>
  ${p.platillos}${p.nota?`<br>📝 ${p.nota}`:""}<br><b>Total $${p.total}</b> <small>${p.fecha}</small>
@@ -187,9 +212,9 @@ function ordenHtml(p){
  ${sig?`<button style="background:${sig==="Listo"?"#27ae60":"#ffb347"};color:${sig==="Listo"?"#fff":"#2a1600"}" onclick="estado('${p.folio}','${sig}')">${etiqueta}</button>`:""}
  ${!["Entregado","Cancelado"].includes(p.estado)?`<button style="background:#c0392b;color:#fff" onclick="cancelar('${p.folio}','${String(p.nombre).replace(/'/g,"")}')">Cancelar</button>`:""}
  </div></div>`;}
-async function estado(folio,estado){await post({accion:"estado",token:clave,folio,estado});cargar();}
+async function estado(folio,estado){reconocer(folio);await post({accion:"estado",token:clave,folio,estado});cargar();}
 async function cancelar(folio,nombre){
  if(!confirm("¿Cancelar el pedido de "+nombre+"?"))return;
- await post({accion:"estado",token:clave,folio,estado:"Cancelado"});cargar();}
+ reconocer(folio);await post({accion:"estado",token:clave,folio,estado:"Cancelado"});cargar();}
 if(params.get("dueno")==="1")abrirPanel();
 </script></body></html>
