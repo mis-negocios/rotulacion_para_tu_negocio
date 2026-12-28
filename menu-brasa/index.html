@@ -40,10 +40,16 @@ small{color:#cbb28a}
 .propinaBtn{display:block;width:100%;min-height:64px;margin:10px 0;font-size:24px;font-weight:900;border-radius:16px;background:#ffb347;color:#2a1600}
 .propinaBtn small{display:block;font-size:17px;font-weight:700;color:#5b3a00}
 .propinaSin{background:#eee;color:#333}
+#cambioBtn{display:none;margin:0 auto 12px;background:#7d3c98;color:#fff;font-size:22px;font-weight:900;padding:16px 28px;border-radius:999px}
+.cambioFila{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #e5d3ae}
+.cambioFila .nom{flex:1;font-size:18px}.cambioFila button{width:46px;height:46px;font-size:26px;border-radius:50%}
+.cambioFila b{font-size:22px;min-width:28px;text-align:center}
+.modal .box{max-height:92vh;overflow:auto}
 </style></head><body>
 <div id="cliente">
 <header><h1>🔥 La Brasa de Oro</h1><p>Menú · pide desde tu mesa, sin instalar nada</p>
-<div id="mesaBanner">MESA ?</div><button id="cuentaBtn" onclick="pedirCuenta()">🧾 Pedir la cuenta</button></header>
+<div id="mesaBanner">MESA ?</div><button id="cuentaBtn" onclick="pedirCuenta()">🧾 Pedir la cuenta</button>
+<button id="cambioBtn" onclick="abrirCambio()">✏️ Cambiar mi pedido</button></header>
 <div class="bar"><input id="nombre" placeholder="Tu nombre (cada quien pide lo suyo)" autocomplete="name">
 <button class="btn2" onclick="abrirPanel()">Pedidos</button></div>
 <main id="menu"></main>
@@ -132,12 +138,15 @@ async function post(body){
 let enviando=false;
 function nuevoIntentoId(){
  return "I"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,10).toUpperCase();}
-function pedidoRecibido(r,nombre){
+function pedidoRecibido(r,nombre,it,nota){
  localStorage.removeItem("brasa_pendiente");
  localStorage.setItem("brasa_nombre",nombre);
+ if(r.folio){try{localStorage.setItem("brasa_mi_pedido",JSON.stringify({folio:r.folio,mesa,nombre,total:r.total,platillos:(it||[]).map(x=>({nombre:x.nombre,cantidad:x.cantidad})),nota:nota||"",cuando:Date.now()}));}catch(e){}
+  mostrarBotonCambio();}
  cant.fill(0);PLATILLOS.forEach((p,i)=>document.getElementById("q"+i).textContent="0");cambia(0,0);
  modal(`<h2>✅ ¡Pedido recibido!</h2><p>Mesa ${mesa}, ${nombre}.<br>
  Total <b>$${r.total}</b>. Cocina ya lo está preparando y el mesero te lo lleva a tu mesa.</p>
+ <p>¿Te equivocaste en algo? Toca <b>«Cambiar mi pedido»</b> arriba.</p>
  <button class="btn" style="width:100%" onclick="cerrarModal()">Gracias</button>`);}
 async function enviar(){
  if(enviando)return;
@@ -180,12 +189,109 @@ async function enviar(){
    <button class="btn" style="width:100%;margin-top:10px" onclick="cerrarModal()">Cerrar</button>`);
    return;
   }
-  pedidoRecibido(r,nombre);
+  pedidoRecibido(r,nombre,it,nota);
  }catch(e){
   localStorage.removeItem("brasa_pendiente");
   modal(`<h2>No se pudo enviar</h2><p>Revisa tu internet e inténtalo otra vez. Tu pedido sigue aquí, no se perdió.</p>
   <button class="btn" style="width:100%" onclick="cerrarModal()">Cerrar</button>`);
  }finally{enviando=false;}}
+
+/* ===== Cambiar mi pedido (cliente) ===== */
+let miPedido=null,cambioCant=[],guardandoCambio=false;
+function leerMiPedido(){try{return JSON.parse(localStorage.getItem("brasa_mi_pedido")||"null");}catch(e){return null;}}
+function mostrarBotonCambio(){const b=document.getElementById("cambioBtn");
+ if(b&&leerMiPedido()&&!esDueno)b.style.display="block";}
+function avisoCambioNoActivo(extra){
+ const mp=leerMiPedido()||{};
+ modal(`<h2>✏️ Cambiar mi pedido</h2>
+ <p>Todavía no se puede cambiar desde aquí: falta activar el cambio de pedido en la hoja del restaurante.</p>
+ ${extra||""}
+ <p>Por favor avísale al mesero: <b>mesa ${mesa}</b>${mp.nombre?", "+mp.nombre:""}${mp.folio?", folio "+mp.folio:""}.</p>
+ <button class="btn" style="width:100%" onclick="cerrarModal()">Entendido</button>`);}
+async function abrirCambio(){
+ const mp=leerMiPedido();
+ if(!mp||!mp.folio){alert("Primero haz tu pedido; después aquí podrás cambiarlo.");return;}
+ modal("<h2>✏️ Tu pedido</h2><p>Un momento, revisando en qué va tu pedido…</p>");
+ let r;try{r=await post({accion:"miPedido",folio:mp.folio});}catch(e){r=null;}
+ if(!r||!r.ok){avisoCambioNoActivo();return;}
+ miPedido=r;
+ if(r.estado==="Nuevo"){editorCambio(r);return;}
+ if(["Cancelado","Cobrado"].includes(r.estado)){
+  modal(`<h2>✏️ Tu pedido ya ${r.estado==="Cancelado"?"fue cancelado":"fue cobrado"}</h2>
+  <p>Ya no se puede cambiar. Si quieres algo más, haz un pedido nuevo desde el menú.</p>
+  <button class="btn" style="width:100%" onclick="cerrarModal()">Entendido</button>`);return;}
+ /* En cocina, Listo o Entregado: no se cambia solo, se pide al dueño. */
+ const resp=r.cambioRespuesta&&r.cambioRespuesta!=="Pendiente"
+  ?`<p>${/Aprobado/.test(r.cambioRespuesta)?"✅":"❌"} Cocina respondió: <b>${r.cambioRespuesta}</b></p>`:"";
+ modal(`<h2>✏️ Quiero cambiar algo</h2>
+ <p>Tu pedido ya está <b>${r.estado}</b>, así que ya no se cambia solo:
+ escríbele a cocina qué quieres cambiar y ellos te confirman si se puede.</p>
+ <p><b>Mesa ${r.mesa}</b> · ${r.nombre}<br>${r.platillos||""}<br>Total <b>$${r.total}</b></p>
+ ${resp}
+ <textarea id="cambioTexto" rows="3" placeholder="Ejemplo: mejor sin cebolla / cambia el flan por un Boing" style="width:100%;padding:12px;border-radius:10px;border:1px solid #999;font-size:17px"></textarea>
+ <button class="btn" style="width:100%;margin-top:12px;background:#7d3c98;color:#fff;font-size:20px" onclick="enviarSolicitudCambio()">Enviar a cocina</button>
+ <button class="btn2" style="width:100%;margin-top:10px" onclick="cerrarModal()">Mejor no</button>`);}
+function editorCambio(r){
+ cambioCant=PLATILLOS.map(p=>{
+  const it=(r.items||[]).find(x=>x.nombre===p[0]);return it?Number(it.cantidad||0):0;});
+ if(!cambioCant.some(c=>c>0)){ /* respaldo: lo guardado en el teléfono */
+  const mp=leerMiPedido()||{};
+  cambioCant=PLATILLOS.map(p=>{const it=(mp.platillos||[]).find(x=>x.nombre===p[0]);return it?it.cantidad:0;});}
+ modal(`<h2>✏️ Cambiar mi pedido</h2>
+ <p>Tu pedido todavía está <b>Nuevo</b>: cocina no lo ha agarrado, así que lo puedes ajustar y se actualiza solo.</p>
+ <div id="cambioLista"></div>
+ <input id="cambioNota" placeholder="Nota para cocina (sin cebolla…)" value="${String(r.nota||"").replace(/"/g,"&quot;")}" style="width:100%;padding:12px;border-radius:10px;border:1px solid #999;font-size:16px;margin-top:12px">
+ <p style="font-size:24px">Nuevo total: <b id="cambioTotal"></b></p>
+ <button class="btn" style="width:100%;background:#27ae60;color:#fff;font-size:21px" onclick="guardarCambio()">Guardar cambio</button>
+ <button class="btn2" style="width:100%;margin-top:10px" onclick="cerrarModal()">Dejarlo como estaba</button>`);
+ pintarCambio();}
+function pintarCambio(){
+ const lista=document.getElementById("cambioLista");if(!lista)return;
+ lista.innerHTML=PLATILLOS.map((p,i)=>`<div class="cambioFila">
+  <span class="nom">${p[0]}<br><small>$${p[1]}</small></span>
+  <button class="btn2" onclick="cambiaCambio(${i},-1)">−</button><b>${cambioCant[i]}</b>
+  <button class="btn" onclick="cambiaCambio(${i},1)">+</button></div>`).join("");
+ const t=PLATILLOS.reduce((s,p,i)=>s+p[1]*cambioCant[i],0);
+ document.getElementById("cambioTotal").textContent="$"+t;}
+function cambiaCambio(i,d){cambioCant[i]=Math.max(0,Math.min(50,cambioCant[i]+d));pintarCambio();}
+async function guardarCambio(){
+ if(guardandoCambio)return;
+ const it=PLATILLOS.map((p,i)=>({nombre:p[0],cantidad:cambioCant[i]})).filter(x=>x.cantidad>0);
+ if(!it.length){alert("Tu pedido no puede quedar vacío. Si ya no lo quieres, avísale al mesero para cancelarlo.");return;}
+ const nota=(document.getElementById("cambioNota")||{}).value||"";
+ const mp=leerMiPedido()||{};
+ guardandoCambio=true;
+ modal("<h2>Guardando tu cambio…</h2><p>Un momento, por favor.</p>");
+ let r;try{r=await post({accion:"cambiarPedido",folio:mp.folio,platillos:it,nota});}catch(e){r=null;}
+ guardandoCambio=false;
+ if(r&&r.ok){
+  try{localStorage.setItem("brasa_mi_pedido",JSON.stringify({...mp,total:r.total,platillos:it,nota}));}catch(e){}
+  modal(`<h2>✅ ¡Pedido actualizado!</h2>
+  <p>Mesa ${mesa}. Nuevo total <b>$${r.total}</b>. Cocina ya ve tu pedido corregido.</p>
+  <button class="btn" style="width:100%" onclick="cerrarModal()">Gracias</button>`);return;}
+ if(r&&/cocina/i.test(r.error||"")){
+  modal(`<h2>Ya entró a cocina</h2>
+  <p>Justo en este momento cocina agarró tu pedido, así que ya no se cambió solo.
+  Escríbele qué quieres cambiar y te confirman si se puede.</p>
+  <button class="btn" style="width:100%;background:#7d3c98;color:#fff" onclick="abrirCambio()">Quiero cambiar algo</button>
+  <button class="btn2" style="width:100%;margin-top:10px" onclick="cerrarModal()">Dejarlo así</button>`);return;}
+ avisoCambioNoActivo(`<p>Lo que querías dejar: ${it.map(x=>x.cantidad+" × "+x.nombre).join(", ")}${nota?" · Nota: "+nota:""}.</p>`);}
+async function enviarSolicitudCambio(){
+ if(guardandoCambio)return;
+ const texto=((document.getElementById("cambioTexto")||{}).value||"").trim();
+ if(!texto){alert("Escribe qué quieres cambiar.");return;}
+ const mp=leerMiPedido()||{};
+ guardandoCambio=true;
+ modal("<h2>Enviando a cocina…</h2><p>Un momento, por favor.</p>");
+ let r;try{r=await post({accion:"solicitudCambio",folio:mp.folio,texto});}catch(e){r=null;}
+ guardandoCambio=false;
+ if(r&&r.ok){
+  modal(`<h2>✅ Aviso enviado a cocina</h2>
+  <p>Les llegó tu mensaje: «${texto}».</p>
+  <p>El mesero te confirma si se puede. Tu pedido sigue como estaba mientras tanto.</p>
+  <button class="btn" style="width:100%" onclick="cerrarModal()">Gracias</button>`);return;}
+ avisoCambioNoActivo(`<p>Lo que querías cambiar: «${texto}».</p>`);}
+mostrarBotonCambio();
 
 /* ===== Cuenta y propina (cliente) ===== */
 let cuentaActual=null,guardandoPropina=false;
@@ -363,10 +469,12 @@ function ordenHtml(p){
  ${p.estado==="Listo"?`<div style="font-size:24px;font-weight:900;color:#2ecc71">¡LISTO! → Mesa ${p.mesa}, el mesero lo lleva</div>`:""}
  <b>${p.nombre}</b> · Mesa ${p.mesa} · <span class="estado e-${p.estado.split(" ")[0]}">${p.estado}</span><br>
  ${p.platillos}${p.nota?`<br>📝 ${p.nota}`:""}<br><b>Total $${p.total}</b>${Number(p.propina||0)>0?`<br>💛 Propina elegida por el cliente: <b>$${p.propina}</b>`:""} <small>${p.fecha}</small>
+ ${p.cambioSolicitado?`<div style="background:#7d3c98;color:#fff;border-radius:12px;padding:12px;margin-top:10px;font-size:19px">✏️ <b>El cliente quiere cambiar:</b> ${p.cambioSolicitado}${p.cambioRespuesta&&p.cambioRespuesta!=="Pendiente"?`<br><b>Respuesta: ${p.cambioRespuesta}</b>`:""}</div>`:""}
  <div class="acciones">
  ${guardando.has(p.folio)?`<button disabled style="background:#888;color:#fff">Guardando…</button>`:`
  ${sig?`<button style="background:${sig==="Listo"?"#27ae60":"#ffb347"};color:${sig==="Listo"?"#fff":"#2a1600"}" onclick="estado('${p.folio}','${sig}')">${etiqueta}</button>`:""}
- ${!["Entregado","Cancelado","Cobrado"].includes(p.estado)?`<button style="background:#c0392b;color:#fff" onclick="cancelar('${p.folio}','${String(p.nombre).replace(/'/g,"")}')">Cancelar</button>`:""}`}
+ ${!["Entregado","Cancelado","Cobrado"].includes(p.estado)?`<button style="background:#c0392b;color:#fff" onclick="cancelar('${p.folio}','${String(p.nombre).replace(/'/g,"")}')">Cancelar</button>`:""}
+ ${p.cambioSolicitado&&p.cambioRespuesta==="Pendiente"?`<button style="background:#27ae60;color:#fff" onclick="responderCambio('${p.folio}',true)">✅ Aprobar cambio</button><button style="background:#888;color:#fff" onclick="responderCambio('${p.folio}',false)">❌ No se puede</button>`:""}`}
  </div></div>`;}
 async function estado(folio,nuevo){
  if(guardando.has(folio))return;
@@ -415,6 +523,15 @@ async function cerrarMesa(mesa){
  if(fallos)alert("No se pudo cerrar la mesa "+mesa+" en "+fallos+" pedido(s). Revisa tu internet y toca el botón otra vez. Si sigue, falta activar el estado Cobrado en la hoja.");
  else alert("✅ Mesa "+mesa+" cobrada: $"+(tot+propina)+" (consumo $"+tot+" + propina $"+propina+"). Ya quedó libre para la siguiente familia.");
  cargar();}
+async function responderCambio(folio,aprobado){
+ const p=pedidosCache.find(x=>x.folio===folio);
+ if(!confirm((aprobado?"¿Aprobar":"¿Rechazar")+" el cambio que pidió "+(p?p.nombre:"el cliente")+"?\n\n«"+(p?p.cambioSolicitado:"")+"»\n\nEl pedido NO se cambia solo: "+(aprobado?"ajústalo tú en cocina y avísale al cliente.":"avísale al cliente que ya se está preparando.")))return;
+ try{
+  const r=await post({accion:"responderCambio",token:clave,folio,aprobado});
+  if(!r.ok)throw new Error(r.error||"error");
+  if(p)p.cambioRespuesta=aprobado?"Aprobado":"Rechazado";
+  renderPedidos(pedidosCache);cargar();
+ }catch(e){alert("No se pudo guardar la respuesta. Revisa tu internet y toca otra vez. Si sigue, falta activar el cambio de pedido en la hoja.");}}
 async function cancelar(folio,nombre){
  if(guardando.has(folio))return;
  if(!confirm("¿Cancelar el pedido de "+nombre+"?"))return;
