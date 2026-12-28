@@ -117,22 +117,68 @@ function confirmar(){
  <button class="btn2" style="flex:1" onclick="cerrarModal()">Todavía no</button>
  <button style="flex:1;background:#27ae60;color:#fff" onclick="enviar()">Sí, pedir</button></div>`);}
 async function post(body){
- const r=await fetch(EXEC,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});
- return r.json();}
+ const ctl=new AbortController();const to=setTimeout(()=>ctl.abort(),25000);
+ try{
+  const r=await fetch(EXEC,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body),signal:ctl.signal});
+  return await r.json();
+ }finally{clearTimeout(to);}}
+let enviando=false;
+function nuevoIntentoId(){
+ return "I"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,10).toUpperCase();}
+function pedidoRecibido(r,nombre){
+ localStorage.removeItem("brasa_pendiente");
+ localStorage.setItem("brasa_nombre",nombre);
+ cant.fill(0);PLATILLOS.forEach((p,i)=>document.getElementById("q"+i).textContent="0");cambia(0,0);
+ modal(`<h2>✅ ¡Pedido recibido!</h2><p>Mesa ${mesa}, ${nombre}.<br>
+ Total <b>$${r.total}</b>. Cocina ya lo está preparando y el mesero te lo lleva a tu mesa.</p>
+ <button class="btn" style="width:100%" onclick="cerrarModal()">Gracias</button>`);}
 async function enviar(){
+ if(enviando)return;
  const nombre=nombreEl.value.trim(),it=items();
  const nota=(document.getElementById("nota")||{}).value||"";
- modal("<h2>Enviando a cocina…</h2>");
+ /* Id único de este intento: si la respuesta no se puede leer y se
+    reintenta, el Cerebro reconoce el mismo id y NO duplica el pedido. */
+ let pend=null;
+ try{pend=JSON.parse(localStorage.getItem("brasa_pendiente")||"null");}catch(e){}
+ const firma=JSON.stringify({mesa,nombre,platillos:it.map(x=>({nombre:x.nombre,cantidad:x.cantidad})),nota});
+ const intentoId=(pend&&pend.firma===firma&&pend.intentoId)?pend.intentoId:nuevoIntentoId();
+ const body={accion:"pedir",mesa,nombre,platillos:it.map(x=>({nombre:x.nombre,cantidad:x.cantidad})),nota,intentoId};
+ localStorage.setItem("brasa_pendiente",JSON.stringify({firma,intentoId,cuando:Date.now()}));
+ enviando=true;
+ modal("<h2>Enviando a cocina…</h2><p>Un momento, por favor.</p>");
  try{
-  const r=await post({accion:"pedir",mesa,nombre,platillos:it.map(x=>({nombre:x.nombre,cantidad:x.cantidad})),nota});
-  if(!r.ok)throw new Error(r.error||"error");
-  localStorage.setItem("brasa_nombre",nombre);
-  cant.fill(0);PLATILLOS.forEach((p,i)=>document.getElementById("q"+i).textContent="0");cambia(0,0);
-  modal(`<h2>✅ ¡Pedido recibido!</h2><p>Mesa ${mesa}, ${nombre}.<br>
-  Total <b>$${r.total}</b>. Cocina ya lo está preparando y el mesero te lo lleva a tu mesa.</p>
-  <button class="btn" style="width:100%" onclick="cerrarModal()">Gracias</button>`);
- }catch(e){modal(`<h2>No se pudo enviar</h2><p>${e.message}. Revisa tu internet e inténtalo otra vez.</p>
-  <button class="btn" style="width:100%" onclick="cerrarModal()">Cerrar</button>`);}}
+  let r=null,ultimoError=null;
+  for(let intento=1;intento<=3&&!r;intento++){
+   try{
+    const resp=await post(body);
+    if(resp&&resp.ok)r=resp;
+    else if(resp&&resp.error)throw new Error(resp.error);
+    else throw new Error("respuesta vacía");
+   }catch(e){
+    ultimoError=e;
+    /* Error claro del Cerebro (platillo no válido, etc.): no reintentar. */
+    if(e.message&&!/fetch|network|abort|respuesta vacía|load failed/i.test(e.message))throw e;
+    /* La respuesta no se pudo leer, pero el pedido PUDO haber llegado:
+       se reintenta con el MISMO intentoId, que no duplica. */
+    if(intento<3){modal("<h2>Confirmando tu pedido…</h2><p>La conexión tardó en responder. Estamos verificando que cocina lo haya recibido; no lo mandes otra vez.</p>");
+     await new Promise(res=>setTimeout(res,2500));}
+   }
+  }
+  if(!r){
+   modal(`<h2>Tu pedido pudo haber llegado</h2>
+   <p>La conexión no dejó confirmar, pero es muy posible que cocina ya lo tenga.
+   <b>No lo mandes otra vez</b> para que no se duplique.</p>
+   <p>Si en unos minutos no te lo llevan, avísale al mesero: mesa ${mesa}, ${nombre}.</p>
+   <button class="btn" style="width:100%;background:#27ae60;color:#fff" onclick="enviar()">Verificar otra vez</button>
+   <button class="btn" style="width:100%;margin-top:10px" onclick="cerrarModal()">Cerrar</button>`);
+   return;
+  }
+  pedidoRecibido(r,nombre);
+ }catch(e){
+  localStorage.removeItem("brasa_pendiente");
+  modal(`<h2>No se pudo enviar</h2><p>Revisa tu internet e inténtalo otra vez. Tu pedido sigue aquí, no se perdió.</p>
+  <button class="btn" style="width:100%" onclick="cerrarModal()">Cerrar</button>`);
+ }finally{enviando=false;}}
 
 /* ===== Panel del dueño ===== */
 let clave=localStorage.getItem("brasa_clave")||"",timer=null,campana=false,conocidos=new Set(),primera=true,audioCtx=null,pendientes=new Set(),repTimer=null;
