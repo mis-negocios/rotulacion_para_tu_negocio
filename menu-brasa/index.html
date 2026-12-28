@@ -31,7 +31,7 @@ main{max-width:640px;margin:auto;padding:12px 12px 130px}
 .mesa h2{margin:0 0 8px;color:#ffb347}
 .orden{background:#171008;border-radius:14px;padding:12px;margin:10px 0}
 .estado{display:inline-block;padding:3px 12px;border-radius:999px;font-weight:800;background:#555}
-.e-Nuevo{background:#c0392b}.e-En{background:#e67e22}.e-Listo{background:#27ae60;font-size:20px}.e-Entregado{background:#2471a3}.e-Cancelado{background:#222;color:#999}
+.e-Nuevo{background:#c0392b}.e-En{background:#e67e22}.e-Listo{background:#27ae60;font-size:20px}.e-Entregado{background:#2471a3}.e-Cancelado{background:#222;color:#999}.e-Cobrado{background:#b8860b;color:#fff}
 .acciones{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}.acciones button{flex:1;min-height:64px;font-size:20px;padding:16px 12px;border-radius:16px}.acciones button:disabled{opacity:.65;cursor:wait}
 .listoSec{border-color:#27ae60!important;background:#0d2b16}
 small{color:#cbb28a}
@@ -261,10 +261,11 @@ function renderPedidos(pedidos){
  if(nuevos.length){revisarCampana();notificarSistema(nuevos);parpadearTitulo();}
  primera=false;
  const lista=document.getElementById("lista");
- const activos=pedidos.filter(p=>!["Entregado","Cancelado"].includes(p.estado));
+ const activos=pedidos.filter(p=>!["Entregado","Cancelado","Cobrado"].includes(p.estado));
  const listos=activos.filter(p=>p.estado==="Listo");
  const resto=activos.filter(p=>p.estado!=="Listo");
- const cerrados=pedidos.filter(p=>["Entregado","Cancelado"].includes(p.estado)).slice(-10).reverse();
+ const porCobrar=pedidos.filter(p=>p.estado==="Entregado");
+ const historial=pedidos.filter(p=>["Cobrado","Cancelado"].includes(p.estado)).slice(-20).reverse();
  let h="";
  if(listos.length)h+=`<div class="mesa listoSec"><h2>¡Listos! Que el mesero los lleve</h2>${listos.map(ordenHtml).join("")}</div>`;
  const porMesa={};resto.forEach(p=>{(porMesa[p.mesa]=porMesa[p.mesa]||[]).push(p);});
@@ -272,7 +273,18 @@ function renderPedidos(pedidos){
   const ps=porMesa[m],tot=ps.reduce((s,p)=>s+Number(p.total||0),0);
   h+=`<div class="mesa"><h2>Mesa ${m} — total $${tot}</h2>${ps.map(ordenHtml).join("")}</div>`;});
  if(!activos.length)h+=`<p style="text-align:center;font-size:20px">Sin pedidos por atender. 🎉</p>`;
- if(cerrados.length)h+=`<div class="mesa"><h2>Entregados / cancelados</h2>${cerrados.map(ordenHtml).join("")}</div>`;
+ if(porCobrar.length){
+  h+=`<h2 style="text-align:center;color:#ffb347;font-size:28px">💵 Mesas por cobrar</h2>`;
+  const cobroPorMesa={};porCobrar.forEach(p=>{(cobroPorMesa[p.mesa]=cobroPorMesa[p.mesa]||[]).push(p);});
+  Object.keys(cobroPorMesa).sort((a,b)=>a-b).forEach(m=>{
+   const ps=cobroPorMesa[m],tot=ps.reduce((s,p)=>s+Number(p.total||0),0);
+   const aunActivos=activos.some(p=>String(p.mesa)===String(m));
+   h+=`<div class="mesa" style="border-color:#27ae60"><h2>Mesa ${m} — a cobrar $${tot}</h2>${ps.map(ordenHtml).join("")}
+   <div class="acciones">${aunActivos
+     ?`<button disabled style="background:#888;color:#fff">Espera: aún hay pedidos sin entregar en la mesa ${m}</button>`
+     :`<button style="background:#27ae60;color:#fff;font-size:24px" onclick="cerrarMesa('${m}')">💵 Cerrar mesa ${m} y cobrar $${tot}</button>`}</div>
+   <p style="text-align:center"><small>Al cerrar, la mesa queda libre y en cero para la siguiente familia. El registro queda en la hoja.</small></p></div>`;});}
+ if(historial.length)h+=`<div class="mesa"><h2>Historial: cobrados / cancelados</h2>${historial.map(ordenHtml).join("")}</div>`;
  lista.innerHTML=h;}
 function ordenHtml(p){
  const sig={"Nuevo":"En cocina","En cocina":"Listo","Listo":"Entregado"}[p.estado];
@@ -284,7 +296,7 @@ function ordenHtml(p){
  <div class="acciones">
  ${guardando.has(p.folio)?`<button disabled style="background:#888;color:#fff">Guardando…</button>`:`
  ${sig?`<button style="background:${sig==="Listo"?"#27ae60":"#ffb347"};color:${sig==="Listo"?"#fff":"#2a1600"}" onclick="estado('${p.folio}','${sig}')">${etiqueta}</button>`:""}
- ${!["Entregado","Cancelado"].includes(p.estado)?`<button style="background:#c0392b;color:#fff" onclick="cancelar('${p.folio}','${String(p.nombre).replace(/'/g,"")}')">Cancelar</button>`:""}`}
+ ${!["Entregado","Cancelado","Cobrado"].includes(p.estado)?`<button style="background:#c0392b;color:#fff" onclick="cancelar('${p.folio}','${String(p.nombre).replace(/'/g,"")}')">Cancelar</button>`:""}`}
  </div></div>`;}
 async function estado(folio,nuevo){
  if(guardando.has(folio))return;
@@ -307,6 +319,31 @@ async function estado(folio,nuevo){
   renderPedidos(pedidosCache);
   alert("No se pudo guardar el cambio. Revisa tu internet y toca el botón otra vez.");
  }}
+async function cerrarMesa(mesa){
+ const ps=pedidosCache.filter(p=>String(p.mesa)===String(mesa)&&p.estado==="Entregado");
+ if(!ps.length)return;
+ if(pedidosCache.some(p=>String(p.mesa)===String(mesa)&&!["Entregado","Cancelado","Cobrado"].includes(p.estado))){
+  alert("Todavía hay pedidos sin entregar en la mesa "+mesa+". Entrégalos primero y luego cierra la mesa.");return;}
+ const tot=ps.reduce((s,p)=>s+Number(p.total||0),0);
+ const detalle=ps.map(p=>p.nombre+": $"+p.total).join("\n");
+ if(!confirm("Cerrar la mesa "+mesa+" y cobrar $"+tot+"?\n\n"+detalle+"\n\nLa mesa quedará libre y en cero para la siguiente familia."))return;
+ ps.forEach(p=>{guardando.set(p.folio,{estado:"Cobrado",anterior:"Entregado"});p.estado="Cobrado";});
+ renderPedidos(pedidosCache);
+ let fallos=0;
+ for(const p of ps){
+  try{
+   const r=await post({accion:"estado",token:clave,folio:p.folio,estado:"Cobrado"});
+   if(!r.ok)throw new Error(r.error||"error");
+   guardando.delete(p.folio);
+   recientes.set(p.folio,{estado:"Cobrado",ts:Date.now()});
+  }catch(e){
+   fallos++;guardando.delete(p.folio);p.estado="Entregado";
+  }
+  renderPedidos(pedidosCache);
+ }
+ if(fallos)alert("No se pudo cerrar la mesa "+mesa+" en "+fallos+" pedido(s). Revisa tu internet y toca el botón otra vez. Si sigue, falta activar el estado Cobrado en la hoja.");
+ else alert("✅ Mesa "+mesa+" cobrada: $"+tot+". Ya quedó libre para la siguiente familia.");
+ cargar();}
 async function cancelar(folio,nombre){
  if(guardando.has(folio))return;
  if(!confirm("¿Cancelar el pedido de "+nombre+"?"))return;
