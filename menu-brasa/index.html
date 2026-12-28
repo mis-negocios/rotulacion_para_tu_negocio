@@ -36,10 +36,14 @@ main{max-width:640px;margin:auto;padding:12px 12px 130px}
 .listoSec{border-color:#27ae60!important;background:#0d2b16}
 small{color:#cbb28a}
 .seccion{font-size:30px;color:#ffb347;text-align:center;margin:34px 0 16px}
+#cuentaBtn{display:block;margin:4px auto 12px;background:#f1c40f;color:#2a1600;font-size:22px;font-weight:900;padding:16px 28px;border-radius:999px}
+.propinaBtn{display:block;width:100%;min-height:64px;margin:10px 0;font-size:24px;font-weight:900;border-radius:16px;background:#ffb347;color:#2a1600}
+.propinaBtn small{display:block;font-size:17px;font-weight:700;color:#5b3a00}
+.propinaSin{background:#eee;color:#333}
 </style></head><body>
 <div id="cliente">
 <header><h1>🔥 La Brasa de Oro</h1><p>Menú · pide desde tu mesa, sin instalar nada</p>
-<div id="mesaBanner">MESA ?</div></header>
+<div id="mesaBanner">MESA ?</div><button id="cuentaBtn" onclick="pedirCuenta()">🧾 Pedir la cuenta</button></header>
 <div class="bar"><input id="nombre" placeholder="Tu nombre (cada quien pide lo suyo)" autocomplete="name">
 <button class="btn2" onclick="abrirPanel()">Pedidos</button></div>
 <main id="menu"></main>
@@ -183,6 +187,69 @@ async function enviar(){
   <button class="btn" style="width:100%" onclick="cerrarModal()">Cerrar</button>`);
  }finally{enviando=false;}}
 
+/* ===== Cuenta y propina (cliente) ===== */
+let cuentaActual=null,guardandoPropina=false;
+function pesos(n){return "$"+Math.round(Number(n||0));}
+async function pedirCuenta(){
+ modal("<h2>🧾 Tu cuenta</h2><p>Un momento, sumando el consumo de tu mesa…</p>");
+ let r;
+ try{r=await post({accion:"cuenta",mesa});}
+ catch(e){r=null;}
+ if(!r||!r.ok){
+  modal(`<h2>🧾 Pedir la cuenta</h2>
+  <p>Todavía no se puede pedir la cuenta desde aquí: falta activar la propina en la hoja del restaurante.</p>
+  <p>Por favor avísale al mesero que quieres tu cuenta de la <b>mesa ${mesa}</b>.</p>
+  <button class="btn" style="width:100%" onclick="cerrarModal()">Entendido</button>`);
+  return;}
+ cuentaActual=r;
+ const consumo=Number(r.consumo||0);
+ if(!consumo){
+  modal(`<h2>🧾 Tu cuenta</h2><p>La mesa ${mesa} no tiene consumo pendiente por cobrar.</p>
+  <button class="btn" style="width:100%" onclick="cerrarModal()">Cerrar</button>`);
+  return;}
+ const detalle=(r.detalle||[]).map(d=>`<li>${d.nombre}: <b>${pesos(d.total)}</b></li>`).join("");
+ const activos=Number(r.porEntregar||0);
+ modal(`<h2>🧾 Cuenta de la mesa ${mesa}</h2>
+ ${detalle?`<ul>${detalle}</ul>`:""}
+ <p style="font-size:26px">Consumo: <b>${pesos(consumo)}</b></p>
+ ${activos?`<p>⚠️ Aún faltan por entregar pedidos por ${pesos(activos)}. Ya están incluidos en el consumo.</p>`:""}
+ <p><b>¿Quieres dejar propina?</b><br>La eliges tú; nada viene preseleccionado.</p>
+ ${[10,15,20].map(pct=>`<button class="propinaBtn" onclick="elegirPropina(${Math.round(consumo*pct/100)},'${pct}%')">${pct}%<small>${pesos(consumo*pct/100)} de propina · total ${pesos(consumo+Math.round(consumo*pct/100))}</small></button>`).join("")}
+ <div style="display:flex;gap:10px;margin:10px 0">
+ <input id="propinaOtra" type="number" inputmode="numeric" min="0" placeholder="Otra cantidad $" style="flex:1;padding:14px;border-radius:12px;border:2px solid #ffb347;font-size:19px">
+ <button class="btn" style="font-size:19px" onclick="propinaOtraCantidad()">Dejar esa</button></div>
+ <button class="propinaBtn propinaSin" onclick="elegirPropina(0,'sin propina')">Sin propina<small>total ${pesos(consumo)}</small></button>
+ <button class="btn2" style="width:100%;margin-top:6px" onclick="cerrarModal()">Todavía no</button>`);}
+function propinaOtraCantidad(){
+ const v=Math.round(Number((document.getElementById("propinaOtra")||{}).value||0));
+ const consumo=Number((cuentaActual||{}).consumo||0);
+ if(!(v>0)){alert("Escribe la cantidad de propina en pesos, o toca «Sin propina».");return;}
+ if(v>consumo){alert("Esa propina es mayor que todo el consumo ("+pesos(consumo)+"). Revisa la cantidad.");return;}
+ elegirPropina(v,"otra cantidad");}
+async function elegirPropina(propina,etiqueta){
+ if(guardandoPropina)return;
+ const consumo=Number((cuentaActual||{}).consumo||0);
+ guardandoPropina=true;
+ modal("<h2>🧾 Pidiendo tu cuenta…</h2><p>Un momento, por favor.</p>");
+ let r;
+ try{r=await post({accion:"propina",mesa,propina});}
+ catch(e){r=null;}
+ guardandoPropina=false;
+ if(!r||!r.ok){
+  modal(`<h2>No se pudo registrar la propina</h2>
+  <p>Tu consumo es <b>${pesos(consumo)}</b>${propina?` y elegiste <b>${pesos(propina)}</b> de propina`:""}.
+  Por favor avísale al mesero de la <b>mesa ${mesa}</b> para que te cobre${propina?" con esa propina":""}.</p>
+  <button class="btn" style="width:100%" onclick="cerrarModal()">Entendido</button>`);
+  return;}
+ const cons=Number(r.consumo!=null?r.consumo:consumo),prop=Number(r.propina!=null?r.propina:propina);
+ modal(`<h2>🧾 ¡Cuenta pedida!</h2>
+ <p>Mesa ${mesa}</p>
+ <p style="font-size:21px">Consumo: <b>${pesos(cons)}</b><br>
+ Propina (${etiqueta}): <b>${pesos(prop)}</b><br>
+ <span style="font-size:27px">Total a pagar: <b>${pesos(cons+prop)}</b></span></p>
+ <p>El mesero viene a cobrarte. ¡Gracias por tu visita! 🙏</p>
+ <button class="btn" style="width:100%;background:#27ae60;color:#fff" onclick="cerrarModal()">Gracias</button>`);}
+
 /* ===== Panel del dueño ===== */
 let clave=localStorage.getItem("brasa_clave")||"",timer=null,campana=false,conocidos=new Set(),primera=true,audioCtx=null,pendientes=new Set(),repTimer=null;
 let pedidosCache=[],guardando=new Map(),recientes=new Map();
@@ -278,11 +345,14 @@ function renderPedidos(pedidos){
   const cobroPorMesa={};porCobrar.forEach(p=>{(cobroPorMesa[p.mesa]=cobroPorMesa[p.mesa]||[]).push(p);});
   Object.keys(cobroPorMesa).sort((a,b)=>a-b).forEach(m=>{
    const ps=cobroPorMesa[m],tot=ps.reduce((s,p)=>s+Number(p.total||0),0);
+   const propina=pedidos.filter(p=>String(p.mesa)===String(m)&&!["Cobrado","Cancelado"].includes(p.estado)).reduce((s,p)=>s+Number(p.propina||0),0);
+   const cuentaPedida=pedidos.some(p=>String(p.mesa)===String(m)&&!["Cobrado","Cancelado"].includes(p.estado)&&p.cuentaPedida);
    const aunActivos=activos.some(p=>String(p.mesa)===String(m));
-   h+=`<div class="mesa" style="border-color:#27ae60"><h2>Mesa ${m} — a cobrar $${tot}</h2>${ps.map(ordenHtml).join("")}
+   h+=`<div class="mesa" style="border-color:#27ae60"><h2>Mesa ${m} — a cobrar $${tot+propina}</h2>
+   <p style="font-size:20px">Consumo <b>$${tot}</b> + Propina <b>$${propina}</b> = <b>Total $${tot+propina}</b>${cuentaPedida?"<br>🧾 <b>El cliente ya pidió la cuenta</b>":""}</p>${ps.map(ordenHtml).join("")}
    <div class="acciones">${aunActivos
      ?`<button disabled style="background:#888;color:#fff">Espera: aún hay pedidos sin entregar en la mesa ${m}</button>`
-     :`<button style="background:#27ae60;color:#fff;font-size:24px" onclick="cerrarMesa('${m}')">💵 Cerrar mesa ${m} y cobrar $${tot}</button>`}</div>
+     :`<button style="background:#27ae60;color:#fff;font-size:24px" onclick="cerrarMesa('${m}')">💵 Cerrar mesa ${m} y cobrar $${tot+propina}</button>`}</div>
    <p style="text-align:center"><small>Al cerrar, la mesa queda libre y en cero para la siguiente familia. El registro queda en la hoja.</small></p></div>`;});}
  if(historial.length)h+=`<div class="mesa"><h2>Historial: cobrados / cancelados</h2>${historial.map(ordenHtml).join("")}</div>`;
  lista.innerHTML=h;}
@@ -292,7 +362,7 @@ function ordenHtml(p){
  return `<div class="orden" onclick="reconocer('${p.folio}')">
  ${p.estado==="Listo"?`<div style="font-size:24px;font-weight:900;color:#2ecc71">¡LISTO! → Mesa ${p.mesa}, el mesero lo lleva</div>`:""}
  <b>${p.nombre}</b> · Mesa ${p.mesa} · <span class="estado e-${p.estado.split(" ")[0]}">${p.estado}</span><br>
- ${p.platillos}${p.nota?`<br>📝 ${p.nota}`:""}<br><b>Total $${p.total}</b> <small>${p.fecha}</small>
+ ${p.platillos}${p.nota?`<br>📝 ${p.nota}`:""}<br><b>Total $${p.total}</b>${Number(p.propina||0)>0?`<br>💛 Propina elegida por el cliente: <b>$${p.propina}</b>`:""} <small>${p.fecha}</small>
  <div class="acciones">
  ${guardando.has(p.folio)?`<button disabled style="background:#888;color:#fff">Guardando…</button>`:`
  ${sig?`<button style="background:${sig==="Listo"?"#27ae60":"#ffb347"};color:${sig==="Listo"?"#fff":"#2a1600"}" onclick="estado('${p.folio}','${sig}')">${etiqueta}</button>`:""}
@@ -325,8 +395,9 @@ async function cerrarMesa(mesa){
  if(pedidosCache.some(p=>String(p.mesa)===String(mesa)&&!["Entregado","Cancelado","Cobrado"].includes(p.estado))){
   alert("Todavía hay pedidos sin entregar en la mesa "+mesa+". Entrégalos primero y luego cierra la mesa.");return;}
  const tot=ps.reduce((s,p)=>s+Number(p.total||0),0);
+ const propina=pedidosCache.filter(p=>String(p.mesa)===String(mesa)&&!["Cobrado","Cancelado"].includes(p.estado)).reduce((s,p)=>s+Number(p.propina||0),0);
  const detalle=ps.map(p=>p.nombre+": $"+p.total).join("\n");
- if(!confirm("Cerrar la mesa "+mesa+" y cobrar $"+tot+"?\n\n"+detalle+"\n\nLa mesa quedará libre y en cero para la siguiente familia."))return;
+ if(!confirm("Cerrar la mesa "+mesa+" y cobrar $"+(tot+propina)+"?\n\n"+detalle+"\nConsumo: $"+tot+"\nPropina: $"+propina+"\nTotal: $"+(tot+propina)+"\n\nLa mesa quedará libre y en cero para la siguiente familia."))return;
  ps.forEach(p=>{guardando.set(p.folio,{estado:"Cobrado",anterior:"Entregado"});p.estado="Cobrado";});
  renderPedidos(pedidosCache);
  let fallos=0;
@@ -342,7 +413,7 @@ async function cerrarMesa(mesa){
   renderPedidos(pedidosCache);
  }
  if(fallos)alert("No se pudo cerrar la mesa "+mesa+" en "+fallos+" pedido(s). Revisa tu internet y toca el botón otra vez. Si sigue, falta activar el estado Cobrado en la hoja.");
- else alert("✅ Mesa "+mesa+" cobrada: $"+tot+". Ya quedó libre para la siguiente familia.");
+ else alert("✅ Mesa "+mesa+" cobrada: $"+(tot+propina)+" (consumo $"+tot+" + propina $"+propina+"). Ya quedó libre para la siguiente familia.");
  cargar();}
 async function cancelar(folio,nombre){
  if(guardando.has(folio))return;
