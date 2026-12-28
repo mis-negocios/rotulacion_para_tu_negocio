@@ -136,6 +136,8 @@ async function enviar(){
 /* ===== Panel del dueño ===== */
 let clave=localStorage.getItem("brasa_clave")||"",timer=null,campana=false,conocidos=new Set(),primera=true,audioCtx=null,pendientes=new Set(),repTimer=null;
 let pedidosCache=[],guardando=new Map(),recientes=new Map();
+const tituloOriginal=document.title;let tituloTimer=null;
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&document.getElementById("panel").style.display!=="none")cargar();});
 function abrirPanel(){
  if(!clave){clave=prompt("Clave del dueño:")||"";if(!clave)return;
   localStorage.setItem("brasa_clave",clave);}
@@ -150,9 +152,10 @@ async function activarCampana(){
   audioCtx=audioCtx||new (window.AudioContext||window.webkitAudioContext)();
   await audioCtx.resume();
   campana=true;
+  if("Notification" in window&&Notification.permission==="default"){try{await Notification.requestPermission();}catch(e){}}
   const b=document.getElementById("campanaBtn");
   b.style.background="#27ae60";b.innerHTML="✅ CAMPANA ACTIVADA<br><small style='color:#fff;font-size:16px'>Suena con cada pedido nuevo. Tócala para oírla otra vez</small>";
-  const e=document.getElementById("campanaEstado");e.textContent="🔔 Campana activada: sonará fuerte con cada pedido nuevo";e.style.color="#2ecc71";
+  const e=document.getElementById("campanaEstado");e.textContent="🔔 Campana activada: sonará fuerte con cada pedido nuevo"+(("Notification" in window&&Notification.permission==="granted")?" y te avisará aunque estés en otra página":" (permite las notificaciones para aviso en otra página)");e.style.color="#2ecc71";
   sonar(true);
  }catch(err){alert("No se pudo activar el sonido. Sube el volumen y toca otra vez.");}}
 function sonar(prueba){
@@ -170,13 +173,24 @@ function sonar(prueba){
    o.start(t0+dt);o.stop(t0+dt+.28);});
   if(navigator.vibrate)navigator.vibrate([300,120,300,120,500]);
  }catch(e){}}
+function notificarSistema(nuevos){
+ if(!nuevos.length)return;
+ if(navigator.vibrate)navigator.vibrate([400,150,400,150,600]);
+ if(!("Notification" in window)||Notification.permission!=="granted")return;
+ nuevos.forEach(p=>{
+  try{const n=new Notification("🔔 PEDIDO NUEVO — Mesa "+p.mesa,{body:p.nombre+" · Total $"+p.total+" · "+p.platillos,tag:"brasa-"+p.folio,requireInteraction:true,vibrate:[400,150,400]});
+  n.onclick=()=>{window.focus();n.close();};}catch(e){}});}
+function parpadearTitulo(){
+ if(pendientes.size&&!tituloTimer){let on=false;
+  tituloTimer=setInterval(()=>{on=!on;document.title=on?"🔔 PEDIDO NUEVO":tituloOriginal;},800);}
+ if(!pendientes.size&&tituloTimer){clearInterval(tituloTimer);tituloTimer=null;document.title=tituloOriginal;}}
 function revisarCampana(){
  clearInterval(repTimer);
  if(pendientes.size&&campana){
   sonar();
   repTimer=setInterval(()=>{if(pendientes.size)sonar();else clearInterval(repTimer);},4000);
  }}
-function reconocer(folio){pendientes.delete(folio);if(!pendientes.size)clearInterval(repTimer);}
+function reconocer(folio){pendientes.delete(folio);if(!pendientes.size)clearInterval(repTimer);parpadearTitulo();}
 async function cargar(){
  let r;try{r=await post({accion:"listar",token:clave});}catch(e){return;}
  const lista=document.getElementById("lista");
@@ -194,7 +208,7 @@ function renderPedidos(pedidos){
  pedidos.forEach(p=>conocidos.add(p.folio));
  nuevos.forEach(p=>pendientes.add(p.folio));
  pedidos.filter(p=>p.estado!=="Nuevo").forEach(p=>pendientes.delete(p.folio));
- if(nuevos.length)revisarCampana();
+ if(nuevos.length){revisarCampana();notificarSistema(nuevos);parpadearTitulo();}
  primera=false;
  const lista=document.getElementById("lista");
  const activos=pedidos.filter(p=>!["Entregado","Cancelado"].includes(p.estado));
