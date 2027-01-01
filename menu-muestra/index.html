@@ -59,16 +59,16 @@ function modal(html){const d=document.createElement("div");d.className="modal";d
 function beep(n=3){try{const C=new(window.AudioContext||window.webkitAudioContext)();let t=C.currentTime;for(let i=0;i<n;i++){const o=C.createOscillator(),g=C.createGain();o.frequency.value=880;g.gain.value=.18;o.connect(g).connect(C.destination);o.start(t);o.stop(t+.22);t+=.3}}catch(e){} if(navigator.vibrate)navigator.vibrate([200,100,200])}
 
 /* ---------- CLIENTE ---------- */
-let cat="Antojitos",cart={},notas={},nombre=localStorage.getItem("muestra_nombre")||"";
+let cat="Antojitos",cart={},notas={},nombre=localStorage.getItem("muestra_nombre")||"",bienvenidaVista=false;
 function cartItems(){return Object.entries(cart).filter(([,q])=>q>0).map(([nombre,cantidad])=>({nombre,cantidad,nota:notas[nombre]||""}))}
 function cartTotal(){return cartItems().reduce((s,i)=>s+i.cantidad*(PLATILLOS.find(p=>p[0]===i.nombre)||[])[1],0)}
 function vistaCliente(){
  const cats=[...new Set(PLATILLOS.map(p=>p[3]))];
  $("app").innerHTML=`
- <div class="welcome" id="welcome"><div class="board"><div>✦ ✦ ✦</div><p>Bienvenidos a este, su restaurante</p><h1>La Brasa de Oro</h1>
+ ${bienvenidaVista?"":`<div class="welcome" id="welcome"><div class="board"><div>✦ ✦ ✦</div><p>Bienvenidos a este, su restaurante</p><h1>La Brasa de Oro</h1>
  <p>Gracias por su visita, esperamos que sea de su agrado.</p><p><b>Estás en la Mesa ${mesa}</b></p>
  <p>1. Recorre las fotos<br>2. Toca Agregar<br>3. Manda tu pedido a cocina</p>
- <button class="add big" onclick="document.getElementById('welcome').remove()">Ver el menú</button></div></div>
+ <button class="add big" onclick="bienvenidaVista=true;document.getElementById('welcome').remove()">Ver el menú</button></div></div>`}
  <div class="top"><h1>La Brasa de Oro · Mesa ${mesa}</h1><div class="sub">Menú con pedidos · Muestra</div>
  <div class="row" style="margin-top:8px"><button class="add" onclick="llamarMesero()">🔔 Llamar al mesero</button>
  <button class="ghost" onclick="miConsumo()">Mi consumo</button><button class="ghost" onclick="pedirCuenta()">Pedir la cuenta</button></div></div>
