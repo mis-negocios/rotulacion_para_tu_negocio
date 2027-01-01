@@ -171,7 +171,7 @@ async function confirmarCuenta(consumo){
 }
 
 /* ---------- COCINA / DUEÑO ---------- */
-let clave=localStorage.getItem("muestra_clave")||"", pedidos=[], tab=esCocina?"cocina":"pedidos", conocidos=new Set(), sonido=false;
+let clave=(localStorage.getItem("muestra_clave")||"").trim().toLowerCase(), pedidos=[], tab=esCocina?"cocina":"pedidos", conocidos=new Set(), sonido=false, cargando=false;
 function vistaPanel(){
  $("app").innerHTML=`<div class="panel"><h1 style="margin:4px 0">${esCocina?"Cocina":"Dueño / Capitán"} · La Brasa de Oro</h1>
  <div class="sub" style="color:#555">Muestra con pedidos de verdad</div>
@@ -184,14 +184,20 @@ function vistaPanel(){
  cargarPanel(); setInterval(cargarPanel,4000);
 }
 async function cargarPanel(){
- if(!clave){clave=prompt("Clave de dueño/cocina")||"";localStorage.setItem("muestra_clave",clave)}
+ if(cargando)return; cargando=true;
+ try{
+ if(!clave){clave=(prompt("Clave de dueño/cocina")||"").trim().toLowerCase()}
+ if(!clave){$("contenido").innerHTML='<p>Escribe la clave para entrar.</p><button class="dark" onclick="cargarPanel()">Escribir la clave</button>';return}
  const r=await post({accion:"listar",token:clave});
- if(!r.ok){$("contenido").innerHTML="<p>Clave no válida. Recarga e inténtalo de nuevo.</p>";localStorage.removeItem("muestra_clave");clave="";return}
+ if(!r.ok){$("contenido").innerHTML='<p>Clave no válida. Revisa que sea la clave del dueño, sin espacios.</p><button class="dark" onclick="clave=\'\';localStorage.removeItem(\'muestra_clave\');cargarPanel()">Escribirla otra vez</button>';localStorage.removeItem("muestra_clave");clave="";return}
+ localStorage.setItem("muestra_clave",clave);
  pedidos=(r.pedidos||[]).filter(p=>String(p.nota||"").includes("[MUESTRA]")||String(p.nombre||"").toLowerCase().includes("muestra"));
  const nuevos=pedidos.filter(p=>p.estado==="Nuevo"&&!conocidos.has(p.folio));
  if(conocidos.size&&nuevos.length){$("alerta").innerHTML=`<div class="alert">¡Pedido nuevo! Mesa ${nuevos[0].mesa}</div>`;if(sonido)beep(4)}
  pedidos.forEach(p=>conocidos.add(p.folio));
  pintarPanel();
+ }catch(e){$("contenido").innerHTML='<p>No se pudo conectar. Revisa tu internet e inténtalo de nuevo.</p><button class="dark" onclick="cargarPanel()">Reintentar</button>'}
+ finally{cargando=false}
 }
 function espera(p){const t=new Date(p.fecha);if(isNaN(t))return"";const m=Math.max(0,Math.round((Date.now()-t)/60000));return m+" min"}
 function tarjetaPedido(p,acciones=true){
