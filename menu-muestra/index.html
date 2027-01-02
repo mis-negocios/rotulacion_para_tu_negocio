@@ -570,7 +570,7 @@ async function vistaTicket(){
 }
 
 /* ---------- COCINA / DUEÑO ---------- */
-let clave=(localStorage.getItem("muestra_clave")||"").trim().toLowerCase(), pedidos=[], tab=esCocina?"cocina":"pedidos", conocidos=new Set(), sonido=false, cargando=false;
+let clave=(localStorage.getItem("muestra_clave")||"").trim().toLowerCase(), pedidos=[], tab=esCocina?"cocina":"pedidos", conocidos=new Set(), sonido=false, cargando=false, refrescoPendiente=false, estadosPrevios={}, primeraCargaPanel=true;
 function vistaPanel(){
  $("app").innerHTML=`<div class="panel">${esMesero?`<div class="mesero-top"><h1>${miMesero.nombre}</h1><div class="sub">Tus mesas: ${mesasDeMesero(meseroId).join(", ")}</div><button class="btn-sonido" id="btnSonido" onclick="activarSonido(this)">🔔 Activar sonido</button><div id="mesasGrid"></div></div>`:`<h1 style="margin:4px 0">${esCocina?"Cocina":"Dueño / Capitán"} · La Brasa de Oro</h1>
  <div class="sub" style="color:#555">Muestra con pedidos de verdad · 12 mesas · 4 meseros</div>
@@ -581,11 +581,13 @@ function vistaPanel(){
  ${esDueno?`<div class="tabs">${[["pedidos","Pedidos"],["meseros","Meseros"],["cocina","Cocina"],["hoja","Hoja"],["mas","Más opciones"]].map(t=>`<button class="${tab===t[0]?'on':''}" onclick="tab='${t[0]}';pintarPanel()">${t[1]}</button>`).join("")}</div>`:""}
  <div id="contenido">Cargando…</div></div>`;
  cargarPanel(); setInterval(cargarPanel,4000);
+ document.addEventListener("visibilitychange",()=>{if(!document.hidden)cargarPanel()});
+ window.addEventListener("focus",cargarPanel); window.addEventListener("pageshow",cargarPanel);
 }
 function activarSonido(btn){sonido=true;beep(2);if(btn){btn.textContent="✓ Sonido activado";btn.disabled=true}aviso("Sonido activado")}
 function guardarClave(){clave=($("claveTxt").value||"").trim().toLowerCase();cargarPanel()}
 async function cargarPanel(){
- if(cargando)return; cargando=true;
+ if(cargando){refrescoPendiente=true;return} cargando=true;
  try{
  if(!clave){$("contenido").innerHTML=`<div class="order"><h2>Escribe tu clave</h2><input id="claveTxt" type="password" autocomplete="current-password" placeholder="Clave"><button class="btn-sonido" onclick="guardarClave()">Entrar</button></div>`;return}
  const r=await post({accion:"listar",token:clave});
@@ -594,11 +596,15 @@ async function cargarPanel(){
  pedidos=(r.pedidos||[]).filter(p=>String(p.nota||"").includes("[MUESTRA]")||String(p.nombre||"").toLowerCase().includes("muestra"));
  if(esMesero)pedidos=pedidos.filter(p=>mesasDeMesero(meseroId).includes(Number(p.mesa)));
  const nuevos=pedidos.filter(p=>p.estado==="Nuevo"&&!conocidos.has(p.folio));
- if(conocidos.size&&nuevos.length){$("alerta").innerHTML=`<div class="alert">¡Pedido nuevo! Mesa ${nuevos[0].mesa}</div>`;if(sonido)beep(4)}
- pedidos.forEach(p=>conocidos.add(p.folio));
+ const listos=primeraCargaPanel?[]:pedidos.filter(p=>p.estado==="Listo"&&estadosPrevios[p.folio]&&estadosPrevios[p.folio]!=="Listo");
+ if(listos.length){$("alerta").innerHTML=`<div class="alert" style="background:#1d9e57">🟢 ¡Listo para llevar! Mesa ${listos[0].mesa} · ${esc(listos[0].nombre)}</div>`;if(sonido)beep(4);if(navigator.vibrate)navigator.vibrate([250,120,250])}
+ else if(conocidos.size&&nuevos.length){$("alerta").innerHTML=`<div class="alert">¡Pedido nuevo! Mesa ${nuevos[0].mesa}</div>`;if(sonido)beep(4)}
+ else if(esMesero&&pedidos.some(p=>p.estado==="Listo")){$("alerta").innerHTML=`<div class="alert" style="background:#1d9e57">🟢 ¡Listo para llevar! Mesa ${pedidos.find(p=>p.estado==="Listo").mesa}</div>`}
+ else if(esMesero)$("alerta").innerHTML="";
+ pedidos.forEach(p=>{conocidos.add(p.folio);estadosPrevios[p.folio]=p.estado}); primeraCargaPanel=false;
  pintarPanel();
  }catch(e){$("contenido").innerHTML='<p>No se pudo conectar. Revisa tu internet e inténtalo de nuevo.</p><button class="dark" onclick="cargarPanel()">Reintentar</button>'}
- finally{cargando=false}
+ finally{cargando=false;if(refrescoPendiente){refrescoPendiente=false;cargarPanel()}}
 }
 function fechaOk(p){const t=new Date(p.fecha);return isNaN(t)?t:new Date(t.getTime()+6*3600000)}
 function espera(p){const t=fechaOk(p);if(isNaN(t))return"";const m=Math.max(0,Math.round((Date.now()-t)/60000));return m+" min"}
@@ -651,10 +657,10 @@ function pintarPanel(){
  if(esMesero){
    const mis=mesasDeMesero(meseroId);
    const limite=Date.now()-3*60*60000;
-   const rank={"Nuevo":0,"Listo":1,"En cocina":2,"Entregado":3};
+   const rank={"Listo":0,"Nuevo":1,"En cocina":2,"Entregado":3};
    const visibles=pedidos.filter(p=>!["Cancelado","Cobrado"].includes(p.estado)&&(isNaN(fechaOk(p))||fechaOk(p)>=limite));
    const ocultos=pedidos.filter(p=>!["Cancelado","Cobrado"].includes(p.estado)).length-visibles.length;
-   const estadoMesa=m=>{const ps=visibles.filter(p=>Number(p.mesa)===m);if(ps.some(p=>p.estado==="Nuevo"))return["nuevo","🔴 Pedido nuevo"];if(ps.some(p=>p.estado==="Listo"))return["listo","🟢 ¡Listo para llevar!"];if(ps.some(p=>p.estado==="En cocina"))return["cocina","🟡 En cocina"];if(ps.length)return["","Entregado"];return["libre","Libre"]};
+   const estadoMesa=m=>{const ps=visibles.filter(p=>Number(p.mesa)===m);if(ps.some(p=>p.estado==="Listo"))return["listo","🟢 ¡Listo para llevar!"];if(ps.some(p=>p.estado==="Nuevo"))return["nuevo","🔴 Pedido nuevo"];if(ps.some(p=>p.estado==="En cocina"))return["cocina","🟡 En cocina"];if(ps.length)return["","Entregado"];return["libre","Libre"]};
    const grid=$("mesasGrid"); if(grid)grid.innerHTML=`<div class="mesas-grid">${mis.map(m=>{const e=estadoMesa(m);return `<button class="mesa-card ${e[0]}" onclick="document.getElementById('mesa-${m}').scrollIntoView({behavior:'smooth'})"><b>Mesa ${m}</b>${e[1]}</button>`}).join("")}</div>`;
    c.innerHTML=(ocultos?`<p style="font-size:16px;color:#555">${ocultos} pedido(s) viejo(s) ya no se muestran aquí.</p>`:"")+mis.map(m=>{
     const ps=visibles.filter(p=>Number(p.mesa)===m).sort((a,b)=>(rank[a.estado]??9)-(rank[b.estado]??9)||fechaOk(b)-fechaOk(a));
@@ -767,7 +773,7 @@ async function cobrarPagador(foliosCsv,forma,pagador,btn){
  }
  aviso("✓ Cobrado a "+pagador+" · "+forma);cargarPanel();
 }
-async function estado(folio,nuevo,btn){if(btn&&!ocupado(btn,"Guardando…"))return;let r;try{r=await post({accion:"estado",token:clave,folio,estado:nuevo})}catch(e){r={ok:false}}aviso(r&&r.ok===false?"No se pudo guardar, inténtalo otra vez":"✓ "+nuevo);cargarPanel()}
+async function estado(folio,nuevo,btn){if(btn&&!ocupado(btn,"Guardando…"))return;let r;try{r=await post({accion:"estado",token:clave,folio,estado:nuevo})}catch(e){r={ok:false}}if(r&&r.ok===false){aviso("No se pudo guardar, inténtalo otra vez")}else{const ped=pedidos.find(p=>p.folio===folio);if(ped){ped.estado=nuevo;estadosPrevios[folio]=nuevo;pintarPanel()}aviso("✓ "+nuevo)}await cargarPanel()}
 async function responder(folio,aprobado,btn){if(btn&&!ocupado(btn,"Guardando…"))return;let r;try{r=await post({accion:"responderCambio",token:clave,folio,aprobado})}catch(e){r={ok:false}}aviso(r&&r.ok===false?"No se pudo guardar, inténtalo otra vez":aprobado?"✓ Atendido":"Rechazado");cargarPanel()}
 async function limpiarPruebas(){
  confirmarPropio("¿Limpiar las pruebas de la muestra?",async()=>{
