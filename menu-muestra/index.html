@@ -79,6 +79,7 @@ const PLATILLOS=[
 ["Tacos campechanos", 38, "campechano", "Tacos", "Bistec con longaniza, cebolla y cilantro. Precio por taco."],
 ["Tacos de tripa", 38, "tripa", "Tacos", "Tripa dorada al gusto, cebolla y cilantro. Precio por taco."],
 ["Tacos de cabeza", 35, "cabeza", "Tacos", "Cabeza al vapor: cachete, lengua o surtida. Precio por taco."],
+["Tacos de lengua", 40, "cabeza", "Tacos", "Lengua al vapor suave, cebolla y cilantro. Precio por taco."],
 ["Tacos de barbacoa", 45, "barbacoa", "Tacos", "Barbacoa de borrego con cebolla y cilantro. Precio por taco."],
 ["Tacos de birria", 45, "birria", "Tacos", "Birria dorada con queso y consomé para remojar. Precio por taco."],
 ["Tacos de cochinita", 40, "cochinita", "Tacos", "Cochinita pibil con cebolla morada encurtida. Precio por taco."],
@@ -129,10 +130,16 @@ function ocupado(btn,txt){if(!btn||btn.disabled)return false;btn.disabled=true;b
 function beep(n=3){try{const C=new(window.AudioContext||window.webkitAudioContext)();let t=C.currentTime;for(let i=0;i<n;i++){const o=C.createOscillator(),g=C.createGain();o.frequency.value=880;g.gain.value=.18;o.connect(g).connect(C.destination);o.start(t);o.stop(t+.22);t+=.3}}catch(e){} if(navigator.vibrate)navigator.vibrate([200,100,200])}
 
 /* ---------- CLIENTE ---------- */
-let cat="Tacos",cart={},notas={},paraQuien={},nombre=localStorage.getItem("muestra_nombre")||"",bienvenidaVista=false;
-function cartItems(){return Object.entries(cart).filter(([,q])=>q>0).map(([nombre,cantidad])=>({nombre,cantidad,nota:notas[nombre]||"",para:paraQuien[nombre]||""}))}
-function notaVisible(n){const para=paraQuien[n]||"",txt=notas[n]||"";if(!para&&!txt)return "";return "Para "+(para||confirmDatos.nom||nombre||"mí")+(txt?" · "+txt:"")}
-function cartTotal(){return cartItems().reduce((s,i)=>s+i.cantidad*(PLATILLOS.find(p=>p[0]===i.nombre)||[])[1],0)}
+let cat="Tacos",lineas=[],seqLinea=1,nombre=localStorage.getItem("muestra_nombre")||"",platoActual=nombre,bienvenidaVista=false;
+function precioDe(n){return (PLATILLOS.find(p=>p[0]===n)||[])[1]||0}
+function cartItems(){return lineas.filter(l=>l.cantidad>0)}
+function paraDe(l){return (l.para||"").trim()||nombre||"Sin nombre"}
+function platos(){const g={};cartItems().forEach(l=>{const k=paraDe(l);(g[k]=g[k]||{para:k,items:[],subtotal:0});g[k].items.push(l);g[k].subtotal+=l.cantidad*precioDe(l.nombre)});return Object.values(g)}
+function cartTotal(){return cartItems().reduce((s,i)=>s+i.cantidad*precioDe(i.nombre),0)}
+function qtyPlatoActual(n){const quien=(platoActual||nombre||"").trim();return cartItems().filter(l=>l.nombre===n&&paraDe(l)===quien).reduce((a,l)=>a+l.cantidad,0)}
+function notasPlatoActual(n){const quien=(platoActual||nombre||"").trim();return cartItems().filter(l=>l.nombre===n&&paraDe(l)===quien&&l.nota).map(l=>l.nota)}
+function lineaActual(n,crear){const quien=(platoActual||nombre||"").trim();let l=lineas.find(x=>x.nombre===n&&paraDe(x)===quien&&!x.nota&&x.cantidad>0)||lineas.find(x=>x.nombre===n&&paraDe(x)===quien&&x.cantidad>0);
+ if(!l&&crear){l={id:seqLinea++,nombre:n,cantidad:0,nota:"",para:quien};lineas.push(l)}return l}
 let ultimaCat=null;
 function vistaCliente(){
  const cats=[...new Set(PLATILLOS.map(p=>p[3]))];
@@ -144,69 +151,82 @@ function vistaCliente(){
  <div class="top"><span class="mesa-tag">Mesa ${mesa} · ${meseroDeMesa(mesa).nombre}</span><button class="add" onclick="llamarMesero()">🔔 ${meseroDeMesa(mesa).nombre}</button>
  <button class="ghost" onclick="miConsumo()">Mi consumo</button><button class="ghost" onclick="pedirCuenta()">La cuenta</button>${cfg().facturacion?`<button class="ghost" onclick="abrirApartadoFactura()">🧾 Factura</button>`:""}</div>
  <div class="cats">${cats.map(c=>`<button class="${c===cat?'on':''}" onclick="cat='${c}';vistaCliente()">${c}</button>`).join("")}</div>
+ <div style="display:flex;gap:8px;align-items:center;padding:8px 12px;background:#fff8ec;border-bottom:2px solid #f0d9a8">
+  <b style="font-size:19px;white-space:nowrap">🍽 Plato de:</b>
+  <input id="platoActual" value="${esc(platoActual)}" placeholder="Nombre, ej. Abby" style="flex:1;min-width:0;font-size:19px;padding:10px;border:2px solid #d9b96a;border-radius:12px" onchange="platoActual=this.value.trim();vistaCliente();document.getElementById('welcome')?.remove()">
+  <button class="add" style="white-space:nowrap" onclick="nuevoPlato()">+ Otro plato</button></div>
  <div class="reel">${PLATILLOS.filter(p=>p[3]===cat).map(p=>`
   <section class="card"><img src="${IMGS[p[2]]}" alt="${esc(p[0])}"><div class="info">
    <h2>${esc(p[0])}</h2><div class="precio">${pesos(p[1])}${p[3]==="Tacos"?" <small>c/u</small>":""}</div><p>${esc(p[4])}</p>
-   ${notaVisible(p[0])?`<p>Nota: <b>${esc(notaVisible(p[0]))}</b></p>`:""}
+   ${notasPlatoActual(p[0]).length?`<p>Nota para ${esc(platoActual||nombre||"mí")}: <b>${esc(notasPlatoActual(p[0]).join(" · "))}</b></p>`:""}
    <div class="row"><button class="ghost" onclick="notaPlatillo('${esc(p[0])}')">+ Nota</button>
-   <button class="dark" onclick="chg('${esc(p[0])}',-1)">−</button><b>${cart[p[0]]||0}</b>
+   <button class="dark" onclick="chg('${esc(p[0])}',-1)">−</button><b>${qtyPlatoActual(p[0])}</b>
    <button class="add grow" onclick="chg('${esc(p[0])}',1)">Agregar</button></div></div></section>`).join("")}</div>
- <div class="bar"><div class="grow resumen"><div class="items"><b>Mi pedido (${cartItems().reduce((a,i)=>a+i.cantidad,0)}):</b> ${cartItems().map(i=>i.cantidad+"× "+esc(i.nombre)).join(", ")||"vacío"}</div><b>Total ${pesos(cartTotal())}</b></div>
+ <div class="bar"><div class="grow resumen"><div class="items"><b>Platos:</b> ${platos().map(g=>esc(g.para)+" "+pesos(g.subtotal)).join(" · ")||"vacío"}</div><b>Total ${pesos(cartTotal())}</b></div>
  <button class="add" onclick="confirmarPedido()">Mandar a cocina</button></div></div>`;
  const reelNuevo=document.querySelector(".reel");
  if(reelNuevo&&scrollAntes)reelNuevo.scrollTop=scrollAntes;
 }
-function chg(n,d){cart[n]=Math.max(0,(cart[n]||0)+d);vistaCliente();const w=$("welcome");if(w)w.remove()}
-function notaPlatillo(n,desdeConfirm){guardarConfirm();const d=modal(`<h2>Nota para ${esc(n)}</h2>
- <label>¿Para quién es?</label><input id="paraTxt" value="${esc(paraQuien[n]||confirmDatos.nom||nombre||"")}" placeholder="Ej. Abby">
- <label>Nota</label><input id="notaTxt" value="${esc(notas[n]||"")}" placeholder="Ej. sin cebolla">
+function chg(n,d){let l=lineaActual(n,d>0);if(l){l.cantidad=Math.max(0,l.cantidad+d);if(!l.cantidad)lineas=lineas.filter(x=>x!==l)}vistaCliente();const w=$("welcome");if(w)w.remove()}
+function nuevoPlato(){modal(`<h2>🍽 Plato de otra persona</h2><p>Escribe su nombre y agrega sus tacos y su refresco o agua en su plato.</p>
+ <input id="nuevoPlatoNom" placeholder="Ej. Rosy" style="font-size:21px">
+ <button class="add big" onclick="const v=document.getElementById('nuevoPlatoNom').value.trim();if(!v)return aviso('Escribe el nombre');platoActual=v;this.closest('.modal').remove();vistaCliente();document.getElementById('welcome')?.remove();aviso('Plato de '+v)">Empezar su plato</button>`)}
+function notaPlatillo(n,desdeConfirm,id){guardarConfirm();let l=id?lineas.find(x=>x.id===id):lineaActual(n,true);if(!l)return;
+ if(!l.cantidad)l.cantidad=1;
+ modal(`<h2>Nota para ${esc(n)}</h2>
+ <label>¿Para quién es?</label><input id="paraTxt" value="${esc(l.para||platoActual||nombre||"")}" placeholder="Ej. Abby">
+ <label>Nota</label><input id="notaTxt" value="${esc(l.nota||"")}" placeholder="Ej. sin cebolla">
  <div class="row" style="flex-wrap:wrap;gap:8px;margin:10px 0">${["Sin cebolla","Con todo","Sin cilantro","Bien dorada","Sin picante","Con queso"].map(c=>`<button class="ghost" onclick="document.getElementById('notaTxt').value='${c}'">${c}</button>`).join("")}</div>
- <button class="add big" onclick="paraQuien['${esc(n)}']=document.getElementById('paraTxt').value.trim();notas['${esc(n)}']=document.getElementById('notaTxt').value.trim();this.closest('.modal').remove();"+(desdeConfirm?"confirmarPedido()":"vistaCliente();document.getElementById('welcome')?.remove()")+"">Guardar nota</button>`)}
+ <button class="add big" onclick="guardarNotaLinea(${l.id},${desdeConfirm?"true":"false"})">Guardar nota</button>`)}
+function guardarNotaLinea(id,desdeConfirm){const l=lineas.find(x=>x.id===id);if(l){l.para=document.getElementById('paraTxt').value.trim();l.nota=document.getElementById('notaTxt').value.trim();platoActual=l.para||platoActual}
+ document.querySelector('.modal')?.remove();if(desdeConfirm)confirmarPedido();else{vistaCliente();document.getElementById('welcome')?.remove()}}
 let confirmDatos={nom:"",notaG:"",pagador:""};
 function guardarConfirm(){confirmDatos={nom:$("nom")?.value||confirmDatos.nom||nombre,notaG:$("notaG")?.value||"",pagador:$("pagador")?.value||""}}
-function chgConfirm(n,d){guardarConfirm();cart[n]=Math.max(0,(cart[n]||0)+d);if(!cart[n]){delete notas[n];delete paraQuien[n]}confirmarPedido()}
-function quitarConfirm(n){guardarConfirm();cart[n]=0;delete notas[n];delete paraQuien[n];confirmarPedido()}
-function cambiarPlatillo(viejo){guardarConfirm();modal(`<h2>Cambiar ${esc(viejo)}</h2><p>Elige el platillo nuevo. Tu carrito no se pierde.</p>
- ${PLATILLOS.filter(x=>x[0]!==viejo).map(x=>`<button class="ghost big" style="min-height:56px;font-size:19px;margin:5px 0;width:100%" onclick="reemplazarPlatillo('${esc(viejo)}','${esc(x[0])}')">${esc(x[0])} · ${pesos(x[1])}</button>`).join("")}
+function chgConfirm(id,d){guardarConfirm();const l=lineas.find(x=>x.id===id);if(l){l.cantidad=Math.max(0,l.cantidad+d);if(!l.cantidad)lineas=lineas.filter(x=>x!==l)}confirmarPedido()}
+function quitarConfirm(id){guardarConfirm();lineas=lineas.filter(x=>x.id!==id);confirmarPedido()}
+function cambiarPlatillo(id){guardarConfirm();const l=lineas.find(x=>x.id===id);if(!l)return;modal(`<h2>Cambiar ${esc(l.nombre)}</h2><p>Plato de ${esc(paraDe(l))}. Elige el platillo nuevo, su nota se queda.</p>
+ ${PLATILLOS.filter(x=>x[0]!==l.nombre).map(x=>`<button class="ghost big" style="min-height:56px;font-size:19px;margin:5px 0;width:100%" onclick="reemplazarPlatillo(${id},'${esc(x[0])}')">${esc(x[0])} · ${pesos(x[1])}</button>`).join("")}
  <button class="dark big" onclick="confirmarPedido()">Regresar sin cambiar</button>`)}
-function reemplazarPlatillo(viejo,nuevo){const q=cart[viejo]||1;cart[viejo]=0;if(notas[viejo])notas[nuevo]=notas[viejo];if(paraQuien[viejo])paraQuien[nuevo]=paraQuien[viejo];delete notas[viejo];delete paraQuien[viejo];cart[nuevo]=(cart[nuevo]||0)+q;confirmarPedido()}
-function volverMenu(){guardarConfirm();document.querySelector(".modal")?.remove();vistaCliente();$("welcome")?.remove();aviso("Tu carrito sigue guardado")}
+function reemplazarPlatillo(id,nuevo){const l=lineas.find(x=>x.id===id);if(l)l.nombre=nuevo;confirmarPedido()}
+function volverMenu(){guardarConfirm();document.querySelector(".modal")?.remove();vistaCliente();$("welcome")?.remove();aviso("Tus platos siguen guardados")}
 function confirmarPedido(){
  if(!cartItems().length)return modal(`<h2>Tu pedido está vacío</h2><p>Agrega un platillo primero.</p><button class="add big" onclick="volverMenu()">Volver al menú</button>`);
  modal(`<h2>Confirmar pedido · Mesa ${mesa}</h2>
- <p style="font-size:18px">Puedes cambiar cantidades, quitar o cambiar un platillo antes de mandarlo.</p>
- ${cartItems().map(i=>{const precio=(PLATILLOS.find(x=>x[0]===i.nombre)||[])[1]||0;return `<div style="border:2px solid #ddd;border-radius:14px;padding:12px;margin:9px 0">
-  <p style="font-size:21px;margin:4px 0"><b>${esc(i.nombre)}</b> · ${pesos(precio)}${notaVisible(i.nombre)?"<br>Nota: <b>"+esc(notaVisible(i.nombre))+"</b>":""}</p>
-  <div class="row" style="align-items:center">
-   <button class="dark" style="min-width:56px;min-height:56px;font-size:26px" onclick="chgConfirm('${esc(i.nombre)}',-1)">−</button>
-   <b style="font-size:24px;min-width:36px;text-align:center">${i.cantidad}</b>
-   <button class="add" style="min-width:56px;min-height:56px;font-size:26px" onclick="chgConfirm('${esc(i.nombre)}',1)">+</button>
-   <b style="font-size:20px">${pesos(precio*i.cantidad)}</b>
-  </div>
-  <div class="row" style="margin-top:8px">
-   <button class="ghost grow" style="min-height:52px;font-size:18px" onclick="notaPlatillo('${esc(i.nombre)}',true)">+ Nota / Para quién</button>
-   <button class="ghost grow" style="min-height:52px;font-size:18px" onclick="cambiarPlatillo('${esc(i.nombre)}')">Cambiar platillo</button>
-   <button class="red grow" style="min-height:52px;font-size:18px" onclick="quitarConfirm('${esc(i.nombre)}')">Quitar</button>
-  </div></div>`}).join("")}
- <p style="font-size:22px"><b>Total ${pesos(cartTotal())}</b></p>
+ <p style="font-size:18px">Un plato por persona, con sus tacos y su bebida. Puedes cambiar cantidades, notas o quitar antes de mandarlo.</p>
+ ${platos().map(g=>`<div style="border:3px solid #d9b96a;border-radius:16px;padding:12px;margin:12px 0;background:#fffaf0">
+  <p style="font-size:24px;margin:2px 0"><b>🍽 Plato de ${esc(g.para)}</b></p>
+  ${g.items.map(i=>`<div style="border-top:1px solid #e5d3a5;padding:8px 0">
+   <p style="font-size:20px;margin:2px 0"><b>${i.cantidad}× ${esc(i.nombre)}</b> · ${pesos(precioDe(i.nombre)*i.cantidad)}${i.nota?"<br>Nota: <b>Para "+esc(g.para)+" · "+esc(i.nota)+"</b>":""}</p>
+   <div class="row" style="align-items:center">
+    <button class="dark" style="min-width:52px;min-height:52px;font-size:24px" onclick="chgConfirm(${i.id},-1)">−</button>
+    <b style="font-size:22px;min-width:32px;text-align:center">${i.cantidad}</b>
+    <button class="add" style="min-width:52px;min-height:52px;font-size:24px" onclick="chgConfirm(${i.id},1)">+</button>
+    <button class="ghost grow" style="min-height:52px;font-size:17px" onclick="notaPlatillo('${esc(i.nombre)}',true,${i.id})">Nota</button>
+    <button class="ghost grow" style="min-height:52px;font-size:17px" onclick="cambiarPlatillo(${i.id})">Cambiar</button>
+    <button class="red" style="min-height:52px;font-size:17px" onclick="quitarConfirm(${i.id})">Quitar</button>
+   </div></div>`).join("")}
+  <p style="font-size:21px;margin:6px 0 0"><b>Subtotal plato de ${esc(g.para)}: ${pesos(g.subtotal)}</b></p></div>`).join("")}
+ <p style="font-size:23px"><b>Total de la mesa ${pesos(cartTotal())}</b></p>
  <label>Tu nombre</label><input id="nom" value="${esc(confirmDatos.nom||nombre)}" placeholder="Nombre">
  <label>Nota general</label><input id="notaG" value="${esc(confirmDatos.notaG)}" placeholder="Opcional">
- <label>¿Quién paga tu pedido?</label><input id="pagador" value="${esc(confirmDatos.pagador)}" placeholder="Si pagas tú, déjalo vacío">
- <button class="ghost big" style="min-height:60px;font-size:20px;margin:8px 0" onclick="volverMenu()">← Volver al menú sin perder mi pedido</button>
+ <label>¿Quién paga todo esto?</label><input id="pagador" value="${esc(confirmDatos.pagador)}" placeholder="Si pagas tú, déjalo vacío">
+ <button class="ghost big" style="min-height:60px;font-size:20px;margin:8px 0" onclick="volverMenu()">← Volver al menú sin perder los platos</button>
  <button class="add big" onclick="guardarConfirm();enviarPedido(this)">Confirmar y mandar a cocina</button>`);
 }
 async function enviarPedido(btn){
  nombre=$("nom").value.trim(); if(!nombre)return aviso("Escribe tu nombre");
  localStorage.setItem("muestra_nombre",nombre); btn.disabled=true; btn.textContent="Enviando…";
  const pagador=($("pagador")?.value||"").trim()||nombre;
- const nota="[MUESTRA] Mesero: "+meseroDeMesa(mesa).nombre+" · PAGADOR: "+pagador+" · "+cartItems().filter(i=>i.nota||i.para).map(i=>i.nombre+" — Para "+(i.para||nombre)+(i.nota?": "+i.nota:"")).join(" | ")+($("notaG").value?" · "+$("notaG").value:"");
- const r=await post({accion:"pedir",mesa,nombre,platillos:cartItems().map(i=>({nombre:i.nombre,cantidad:i.cantidad})),nota,
+ const detallePlatos=platos().map(g=>"Plato de "+g.para+": "+g.items.map(i=>i.cantidad+"× "+i.nombre+(i.nota?" ("+i.nota+")":"")).join(", ")+" = "+pesos(g.subtotal)).join(" | ");
+ const nota="[MUESTRA] Mesero: "+meseroDeMesa(mesa).nombre+" · PAGADOR: "+pagador+" · PLATOS: "+detallePlatos+($("notaG").value?" · "+$("notaG").value:"");
+ const agrupados={};cartItems().forEach(i=>agrupados[i.nombre]=(agrupados[i.nombre]||0)+i.cantidad);
+ const r=await post({accion:"pedir",mesa,nombre,platillos:Object.entries(agrupados).map(([nombre,cantidad])=>({nombre,cantidad})),nota,
   intentoId:"MUESTRA-"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,8).toUpperCase()});
  if(!r.ok){btn.disabled=false;return aviso(r.error||"No se pudo enviar")}
  const folios=JSON.parse(localStorage.getItem("muestra_folios")||"[]"); folios.push(r.folio);
- localStorage.setItem("muestra_folios",JSON.stringify(folios)); cart={};notas={};paraQuien={};
+ localStorage.setItem("muestra_folios",JSON.stringify(folios)); lineas=[];
  document.querySelector(".modal")?.remove(); vistaCliente(); $("welcome")?.remove();
- modal(`<h2>¡Pedido recibido!</h2><p>Mesa ${mesa} · ${esc(nombre)} · Total ${pesos(r.total)}</p><p>Ya entró a cocina. Te avisaremos aquí cuando esté listo.</p>
+ modal(`<h2>¡Pedido recibido!</h2><p>Mesa ${mesa} · ${esc(nombre)} · Total ${pesos(r.total)}</p><p>Ya entró a cocina, plato por persona. Te avisaremos aquí cuando esté listo.</p>
  <button class="add big" onclick="this.closest('.modal').remove()">¡Entendido!</button>`);
  vigilarListo(r.folio);
 }
