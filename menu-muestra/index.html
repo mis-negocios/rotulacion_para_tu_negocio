@@ -157,6 +157,7 @@ function vistaCliente(){
   <b style="font-size:19px;white-space:nowrap">🍽 Plato de:</b>
   <input id="platoActual" value="${esc(platoActual)}" placeholder="Nombre, ej. Abby" style="flex:1;min-width:0;font-size:19px;padding:10px;border:2px solid #d9b96a;border-radius:12px" onchange="platoActual=this.value.trim();vistaCliente();document.getElementById('welcome')?.remove()">
   <button class="add" style="white-space:nowrap" onclick="nuevoPlato()">+ Otro plato</button></div>
+ <div style="padding:8px 12px;background:#fff;border-bottom:2px solid #f0d9a8"><b>${cat} (${PLATILLOS.filter(p=>p[3]===cat).length}):</b> ${PLATILLOS.filter(p=>p[3]===cat).map((p,i)=>`<button class="ghost" style="margin:3px;padding:7px 10px" onclick="document.querySelectorAll('.reel .card')[${i}]?.scrollIntoView({behavior:'smooth'})">${esc(p[0].replace('Tacos de ','').replace('Tacos ','').replace('Agua de ',''))}</button>`).join("")}</div>
  <div class="reel">${PLATILLOS.filter(p=>p[3]===cat).map(p=>`
   <section class="card"><img src="${IMGS[p[2]]}" alt="${esc(p[0])}"><div class="info">
    <h2>${esc(p[0])}</h2><div class="precio">${pesos(p[1])}${p[3]==="Tacos"?" <small>c/u</small>":""}</div><p>${esc(p[4])}</p>
