@@ -175,11 +175,11 @@ function nuevoPlato(){modal(`<h2>🍽 Plato de otra persona</h2><p>Escribe su no
  <button class="add big" onclick="const v=document.getElementById('nuevoPlatoNom').value.trim();if(!v)return aviso('Escribe el nombre');platoActual=v;this.closest('.modal').remove();vistaCliente();document.getElementById('welcome')?.remove();aviso('Plato de '+v)">Empezar su plato</button>`)}
 function notasRapidasDe(n){const p=PLATILLOS.find(x=>x[0]===n)||[];const cat=p[3]||"";
  if(cat==="Bebidas"){
-  if(n==="Jarritos")return["Tamarindo","Mandarina","Lima","Piña","Tutifruti","Manzana","Con hielo","Sin hielo","Bien frío"];
-  if(n==="Boing")return["Mango","Guayaba","Fresa","Con hielo","Sin hielo","Bien frío"];
-  if(n==="Agua mineral")return["Con hielo","Sin hielo","Poco hielo","Con limón","Sin limón","Con sal y limón","Bien fría"];
-  if(n.startsWith("Agua de"))return["Con hielo","Sin hielo","Poco hielo","Poco dulce","Sin azúcar","Bien fría","En vaso grande"];
-  return["Con hielo","Sin hielo","Poco hielo","Bien fría","En vaso con hielo","Con limón","Con popote"];
+  if(n==="Jarritos")return["Tamarindo","Mandarina","Lima","Piña","Tutifruti","Manzana","Al tiempo","Frío"];
+  if(n==="Boing")return["Mango","Guayaba","Fresa","Al tiempo","Frío"];
+  if(n==="Agua mineral")return["Con hielo","Sin hielo","Con limón","Sin limón","Con sal y limón"];
+  if(n.startsWith("Agua de"))return["Con hielo","Sin hielo"];
+  return["Al tiempo","Fría","Con hielo","En vaso con hielo","Con limón"];
  }
  if(cat==="Tacos")return["Sin cebolla","Con todo","Sin cilantro","Bien dorada","Sin picante","Con queso","Salsa aparte","Con limón"];
  if(cat==="Antojitos")return["Sin cebolla","Sin crema","Sin queso","Salsa verde","Salsa roja","Sin picante","Bien dorados"];
@@ -187,7 +187,7 @@ function notasRapidasDe(n){const p=PLATILLOS.find(x=>x[0]===n)||[];const cat=p[3
  if(cat==="Postres")return["Para compartir","Con caramelo extra","Sin caramelo","Bien frío"];
  return["Sin picante","Sin cebolla","Con todo"];}
 function ejemploNotaDe(n){const p=PLATILLOS.find(x=>x[0]===n)||[];
- if(p[3]==="Bebidas")return n==="Jarritos"?"Ej. tamarindo, con hielo":n==="Boing"?"Ej. mango, bien frío":"Ej. sin hielo, poco dulce";
+ if(p[3]==="Bebidas")return n==="Jarritos"?"Ej. tamarindo, con hielo":n==="Boing"?"Ej. mango, bien frío":"Ej. sin hielo";
  if(p[3]==="Postres")return"Ej. para compartir";
  return"Ej. sin cebolla";}
 function notaRapida(c){const i=document.getElementById('notaTxt');if(!i)return;const v=i.value.trim();
