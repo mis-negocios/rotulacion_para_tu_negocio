@@ -60,6 +60,7 @@ button:active{transform:scale(.98)}button:disabled{opacity:.55;transform:none}
 .mesero-sec{scroll-margin-top:170px}.mesero-sec>h2{font-size:26px;margin:22px 0 6px}
 .order{font-size:18px}.order h3{font-size:22px}.order .row button{flex:1;min-height:64px;font-size:20px}
 .btn-sonido{width:100%;min-height:64px;font-size:22px;background:#201203;color:#fff}
+.bebidas{background:#e8f4ff;border:2px solid #7db8e8;border-radius:16px;padding:12px;margin:10px 0}.bebidas b{font-size:20px}.comida{background:#fff8e6;border-radius:16px;padding:12px;margin:10px 0}.btn-bebidas{width:100%;min-height:64px;font-size:21px;background:#1565c0;color:#fff;margin-top:8px}
 .btn-cuenta{width:100%;min-height:68px;font-size:22px;background:#201203;color:#ffd98a;margin:8px 0 18px}
 .toast{position:fixed;left:14px;right:14px;bottom:18px;z-index:90;background:#201203;color:#fff;padding:18px;border-radius:18px;font-size:20px;font-weight:800;box-shadow:0 12px 34px #0008;text-align:center}
 @media(min-width:800px){.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
@@ -247,20 +248,24 @@ async function cargarPanel(){
 }
 function fechaOk(p){const t=new Date(p.fecha);return isNaN(t)?t:new Date(t.getTime()+6*3600000)}
 function espera(p){const t=fechaOk(p);if(isNaN(t))return"";const m=Math.max(0,Math.round((Date.now()-t)/60000));return m+" min"}
+const BEBIDAS=["Agua de jamaica","Coca-Cola","Jarritos","Boing"];
+function partesPedido(p){const items=String(p.platillos||"").split(";").map(x=>x.trim()).filter(Boolean);return{bebidas:items.filter(i=>BEBIDAS.some(b=>i.includes(b))),comida:items.filter(i=>!BEBIDAS.some(b=>i.includes(b)))}}
+function bebidasListas(p){let local=false;try{local=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]").includes(p.folio)}catch(e){}return local||String(p.cambioSolicitado||"").includes("BEBIDAS ENTREGADAS")}
+async function entregarBebidas(folio,btn){if(!ocupado(btn,"Guardando…"))return;let a=[];try{a=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]")}catch(e){}a=[...new Set([...a,folio])];localStorage.setItem("muestra_bebidas",JSON.stringify(a));await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] BEBIDAS ENTREGADAS por "+miMesero.nombre});aviso("🥤 Bebidas entregadas");cargarPanel()}
 function tarjetaPedido(p,acciones=true){
  const llamada=String(p.cambioSolicitado||"").includes("LLAMADA");
  return `<div class="order ${p.estado==="Nuevo"?"nuevo":""}">
  <span class="badge">Mesa ${p.mesa}</span> <span class="badge">Te atiende ${meseroDeMesa(p.mesa).nombre}</span> <span class="badge">${esc(p.estado)}</span> <span class="badge">${espera(p)}</span>
- <h3 style="margin:8px 0">${esc(p.nombre)}</h3><p>${esc(p.platillos)}</p>
+ <h3 style="margin:8px 0">${esc(p.nombre)}</h3>${esMesero?(()=>{const pt=partesPedido(p);return `${pt.bebidas.length?`<div class="bebidas"><b>🥤 Bebidas primero</b><p style="margin:6px 0">${pt.bebidas.map(esc).join("<br>")}</p>${bebidasListas(p)?'<b>✓ Bebidas entregadas</b>':`<button class="btn-bebidas" onclick="entregarBebidas('${p.folio}',this)">🥤 Bebidas entregadas</button>`}</div>`:""}${pt.comida.length?`<div class="comida"><b>🍽 Comida</b><p style="margin:6px 0">${pt.comida.map(esc).join("<br>")}</p></div>`:""}`})():`<p>${esc(p.platillos)}</p>`}
  ${p.nota?`<p>Nota: ${esc(String(p.nota).replace("[MUESTRA]",""))}</p>`:""}
- ${p.cambioSolicitado?`<p style="background:${llamada?"#ffe1a8":"#eef"};padding:10px;border-radius:10px"><b>${llamada?"🔔 ":"Cambio pedido: "}</b>${esc(String(p.cambioSolicitado).replace("[MUESTRA]",""))}</p>
+ ${p.cambioSolicitado&&!String(p.cambioSolicitado).includes("BEBIDAS ENTREGADAS")?`<p style="background:${llamada?"#ffe1a8":"#eef"};padding:10px;border-radius:10px"><b>${llamada?"🔔 ":"Cambio pedido: "}</b>${esc(String(p.cambioSolicitado).replace("[MUESTRA]",""))}</p>
  <div class="row"><button class="green" onclick="responder('${p.folio}',true,this)">Aprobar / Atendido</button>
  <button class="ghost" onclick="responder('${p.folio}',false,this)">Rechazar</button></div>`:""}
  <p>Total ${pesos(p.total)}${p.propina?` · Propina ${pesos(p.propina)}`:""}${p.cuentaPedida?" · Cuenta pedida":""}</p>
  ${acciones?`<div class="row">
  ${!esMesero&&p.estado==="Nuevo"?`<button class="add grow" onclick="estado('${p.folio}','En cocina',this)">En cocina</button>`:""}
  ${!esMesero&&p.estado==="En cocina"?`<button class="green grow" onclick="estado('${p.folio}','Listo',this)">¡Listo!</button>`:""}
- ${p.estado==="Listo"?`<button class="green grow" onclick="estado('${p.folio}','Entregado',this)">Entregado</button>`:""}
+ ${p.estado==="Listo"?`<button class="green grow" onclick="estado('${p.folio}','Entregado',this)">${esMesero?"🍽 Comida entregada":"Entregado"}</button>`:""}
   ${esDueno&&p.estado==="Entregado"?`<button class="dark grow" onclick="estado('${p.folio}','Cobrado',this)">Cobrado</button>`:""}
  ${esDueno?`<button class="ghost" onclick="confirmarPropio('¿Cancelar este pedido?',()=>estado('${p.folio}','Cancelado',this))">Cancelar</button>`:""}
  </div>`:""}</div>`;
