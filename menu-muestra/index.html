@@ -49,6 +49,19 @@ input,textarea,select{width:100%;padding:12px;border:1px solid #bbb;border-radiu
 table{width:100%;border-collapse:collapse;background:#fff;font-size:13px}th,td{border:1px solid #ddd;padding:7px;text-align:left;vertical-align:top}th{background:#201203;color:#fff}
 .scrollx{overflow-x:auto}.alert{background:#d92323;color:#fff;padding:14px;border-radius:14px;font-weight:800;margin:10px 0}
 .big{font-size:20px;padding:18px;width:100%}.green{background:#1d9e57;color:#fff}.red{background:#d92323;color:#fff}
+
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;min-height:52px}
+button:active{transform:scale(.98)}button:disabled{opacity:.55;transform:none}
+.mesero-top{position:sticky;top:0;z-index:30;background:#f7f3ec;padding:8px 0 10px}
+.mesero-top h1{font-size:30px;margin:2px 0}.mesero-top .sub{font-size:18px}
+.mesas-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0}
+.mesa-card{min-height:104px;border-radius:20px;background:#fff;color:#201203;border:3px solid #ddd;text-align:left;padding:12px;font-size:18px;line-height:1.25}
+.mesa-card b{font-size:24px;display:block}.mesa-card.nuevo{border-color:#d92323;background:#fff0f0}.mesa-card.cocina{border-color:#f5a623;background:#fff8e6}.mesa-card.listo{border-color:#1d9e57;background:#eafff2}.mesa-card.libre{opacity:.75}
+.mesero-sec{scroll-margin-top:170px}.mesero-sec>h2{font-size:26px;margin:22px 0 6px}
+.order{font-size:18px}.order h3{font-size:22px}.order .row button{flex:1;min-height:64px;font-size:20px}
+.btn-sonido{width:100%;min-height:64px;font-size:22px;background:#201203;color:#fff}
+.btn-cuenta{width:100%;min-height:68px;font-size:22px;background:#201203;color:#ffd98a;margin:8px 0 18px}
+.toast{position:fixed;left:14px;right:14px;bottom:18px;z-index:90;background:#201203;color:#fff;padding:18px;border-radius:18px;font-size:20px;font-weight:800;box-shadow:0 12px 34px #0008;text-align:center}
 @media(min-width:800px){.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
 </style></head><body>
 <div id="app"></div>
@@ -82,6 +95,9 @@ const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"]/g,
 const pesos=n=>"$"+Number(n||0).toLocaleString("es-MX");
 async function post(body){const r=await fetch(EXEC,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});return r.json()}
 function modal(html){const d=document.createElement("div");d.className="modal";d.innerHTML=`<div class="sheet">${html}</div>`;d.onclick=e=>{if(e.target===d)d.remove()};document.body.appendChild(d);return d}
+function aviso(msg){document.querySelector(".toast")?.remove();const d=document.createElement("div");d.className="toast";d.textContent=msg;document.body.appendChild(d);setTimeout(()=>d.remove(),3200)}
+function confirmarPropio(msg,cb){const d=modal(`<h2>${msg}</h2><button class="red big" id="confSi">Sí, hacerlo</button><button class="ghost big" style="margin-top:10px" onclick="this.closest('.modal').remove()">No, regresar</button>`);d.querySelector("#confSi").onclick=()=>{d.remove();cb()}}
+function ocupado(btn,txt){if(!btn||btn.disabled)return false;btn.disabled=true;btn.dataset.txt=btn.textContent;btn.textContent=txt||"Guardando…";return true}
 function beep(n=3){try{const C=new(window.AudioContext||window.webkitAudioContext)();let t=C.currentTime;for(let i=0;i<n;i++){const o=C.createOscillator(),g=C.createGain();o.frequency.value=880;g.gain.value=.18;o.connect(g).connect(C.destination);o.start(t);o.stop(t+.22);t+=.3}}catch(e){} if(navigator.vibrate)navigator.vibrate([200,100,200])}
 
 /* ---------- CLIENTE ---------- */
@@ -122,12 +138,12 @@ function confirmarPedido(){
  <button class="add big" onclick="enviarPedido(this)">Confirmar y mandar a cocina</button>`);
 }
 async function enviarPedido(btn){
- nombre=$("nom").value.trim(); if(!nombre)return alert("Escribe tu nombre");
+ nombre=$("nom").value.trim(); if(!nombre)return aviso("Escribe tu nombre");
  localStorage.setItem("muestra_nombre",nombre); btn.disabled=true; btn.textContent="Enviando…";
  const nota="[MUESTRA] Mesero: "+meseroDeMesa(mesa).nombre+" · "+cartItems().filter(i=>i.nota).map(i=>i.nombre+": "+i.nota).join(" | ")+($("notaG").value?" · "+$("notaG").value:"");
  const r=await post({accion:"pedir",mesa,nombre,platillos:cartItems().map(i=>({nombre:i.nombre,cantidad:i.cantidad})),nota,
   intentoId:"MUESTRA-"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,8).toUpperCase()});
- if(!r.ok){btn.disabled=false;return alert(r.error||"No se pudo enviar")}
+ if(!r.ok){btn.disabled=false;return aviso(r.error||"No se pudo enviar")}
  const folios=JSON.parse(localStorage.getItem("muestra_folios")||"[]"); folios.push(r.folio);
  localStorage.setItem("muestra_folios",JSON.stringify(folios)); cart={};notas={};
  document.querySelector(".modal")?.remove(); vistaCliente(); $("welcome")?.remove();
@@ -149,7 +165,7 @@ async function miConsumo(){
 }
 async function cambiarCancelar(){
  const folios=JSON.parse(localStorage.getItem("muestra_folios")||"[]"); const folio=folios[folios.length-1];
- if(!folio)return alert("No tienes pedido desde este teléfono");
+ if(!folio)return aviso("No tienes pedido desde este teléfono");
  const r=await post({accion:"miPedido",folio}); const e=(r.pedido||r).estado||r.estado;
  if(e!=="Nuevo")return modal(`<h2>Tu pedido ya va en: ${esc(e||"")}</h2><p>Ya no se puede cambiar directo. Llama al mesero y te ayuda.</p>`);
  modal(`<h2>Cambiar o cancelar</h2><p>Tu pedido aún no entra a cocina.</p>
@@ -185,8 +201,8 @@ async function pedirCuenta(){
 }
 async function confirmarCuenta(consumo){
  const sel=document.querySelector('input[name=prop]:checked'), pago=document.querySelector('input[name=pago]:checked');
- if(!sel)return alert("Elige tu propina, aunque sea sin propina");
- if(!pago)return alert("Elige cómo pagas");
+ if(!sel)return aviso("Elige tu propina, aunque sea sin propina");
+ if(!pago)return aviso("Elige cómo pagas");
  let propina=sel.value==="otra"?Number($("propOtra").value||0):Math.round(consumo*Number(sel.value)/100);
  await post({accion:"propina",mesa,propina});
  const total=consumo+propina;
@@ -201,21 +217,22 @@ async function confirmarCuenta(consumo){
 /* ---------- COCINA / DUEÑO ---------- */
 let clave=(localStorage.getItem("muestra_clave")||"").trim().toLowerCase(), pedidos=[], tab=esCocina?"cocina":"pedidos", conocidos=new Set(), sonido=false, cargando=false;
 function vistaPanel(){
- $("app").innerHTML=`<div class="panel"><h1 style="margin:4px 0">${esCocina?"Cocina":esMesero?("Mesero: "+miMesero.nombre):"Dueño / Capitán"} · La Brasa de Oro</h1>
- <div class="sub" style="color:#555">${esMesero?("Tus mesas: "+mesasDeMesero(meseroId).join(", ")+" · Solo ves tus mesas"):"Muestra con pedidos de verdad · 12 mesas · 4 meseros"}</div>
- <div class="row" style="margin:10px 0"><button class="dark" onclick="sonido=true;beep(1);alert('Sonido activado')">Activar sonido</button>
+ $("app").innerHTML=`<div class="panel">${esMesero?`<div class="mesero-top"><h1>${miMesero.nombre}</h1><div class="sub">Tus mesas: ${mesasDeMesero(meseroId).join(", ")}</div><button class="btn-sonido" id="btnSonido" onclick="activarSonido(this)">🔔 Activar sonido</button><div id="mesasGrid"></div></div>`:`<h1 style="margin:4px 0">${esCocina?"Cocina":"Dueño / Capitán"} · La Brasa de Oro</h1>
+ <div class="sub" style="color:#555">Muestra con pedidos de verdad · 12 mesas · 4 meseros</div>
+ <div class="row" style="margin:10px 0"><button class="dark" onclick="activarSonido(this)">Activar sonido</button>
  <button class="ghost" onclick="beep(3)">Probar sonido</button>
- ${esDueno?`<button class="ghost" onclick="limpiarPruebas()">Limpiar pruebas</button>`:""}</div>
+ ${esDueno?`<button class="ghost" onclick="limpiarPruebas()">Limpiar pruebas</button>`:""}</div>`}
  <div id="alerta"></div>
  ${esDueno?`<div class="tabs">${[["pedidos","Pedidos"],["meseros","Meseros"],["cocina","Cocina"],["hoja","Hoja"],["mas","Más opciones"]].map(t=>`<button class="${tab===t[0]?'on':''}" onclick="tab='${t[0]}';pintarPanel()">${t[1]}</button>`).join("")}</div>`:""}
  <div id="contenido">Cargando…</div></div>`;
  cargarPanel(); setInterval(cargarPanel,4000);
 }
+function activarSonido(btn){sonido=true;beep(2);if(btn){btn.textContent="✓ Sonido activado";btn.disabled=true}aviso("Sonido activado")}
+function guardarClave(){clave=($("claveTxt").value||"").trim().toLowerCase();cargarPanel()}
 async function cargarPanel(){
  if(cargando)return; cargando=true;
  try{
- if(!clave){clave=(prompt(esMesero?"Clave de mesero":"Clave de dueño/cocina")||"").trim().toLowerCase()}
- if(!clave){$("contenido").innerHTML='<p>Escribe la clave para entrar.</p><button class="dark" onclick="cargarPanel()">Escribir la clave</button>';return}
+ if(!clave){$("contenido").innerHTML=`<div class="order"><h2>Escribe tu clave</h2><input id="claveTxt" type="password" autocomplete="current-password" placeholder="Clave"><button class="btn-sonido" onclick="guardarClave()">Entrar</button></div>`;return}
  const r=await post({accion:"listar",token:clave});
  if(!r.ok){$("contenido").innerHTML='<p>Clave no válida. Revisa que sea la clave del dueño, sin espacios.</p><button class="dark" onclick="clave=\'\';localStorage.removeItem(\'muestra_clave\');cargarPanel()">Escribirla otra vez</button>';localStorage.removeItem("muestra_clave");clave="";return}
  localStorage.setItem("muestra_clave",clave);
@@ -228,7 +245,8 @@ async function cargarPanel(){
  }catch(e){$("contenido").innerHTML='<p>No se pudo conectar. Revisa tu internet e inténtalo de nuevo.</p><button class="dark" onclick="cargarPanel()">Reintentar</button>'}
  finally{cargando=false}
 }
-function espera(p){const t=new Date(p.fecha);if(isNaN(t))return"";const m=Math.max(0,Math.round((Date.now()-t)/60000));return m+" min"}
+function fechaOk(p){const t=new Date(p.fecha);return isNaN(t)?t:new Date(t.getTime()+6*3600000)}
+function espera(p){const t=fechaOk(p);if(isNaN(t))return"";const m=Math.max(0,Math.round((Date.now()-t)/60000));return m+" min"}
 function tarjetaPedido(p,acciones=true){
  const llamada=String(p.cambioSolicitado||"").includes("LLAMADA");
  return `<div class="order ${p.estado==="Nuevo"?"nuevo":""}">
@@ -236,16 +254,15 @@ function tarjetaPedido(p,acciones=true){
  <h3 style="margin:8px 0">${esc(p.nombre)}</h3><p>${esc(p.platillos)}</p>
  ${p.nota?`<p>Nota: ${esc(String(p.nota).replace("[MUESTRA]",""))}</p>`:""}
  ${p.cambioSolicitado?`<p style="background:${llamada?"#ffe1a8":"#eef"};padding:10px;border-radius:10px"><b>${llamada?"🔔 ":"Cambio pedido: "}</b>${esc(String(p.cambioSolicitado).replace("[MUESTRA]",""))}</p>
- <div class="row"><button class="green" onclick="responder('${p.folio}',true)">Aprobar / Atendido</button>
- <button class="ghost" onclick="responder('${p.folio}',false)">Rechazar</button></div>`:""}
+ <div class="row"><button class="green" onclick="responder('${p.folio}',true,this)">Aprobar / Atendido</button>
+ <button class="ghost" onclick="responder('${p.folio}',false,this)">Rechazar</button></div>`:""}
  <p>Total ${pesos(p.total)}${p.propina?` · Propina ${pesos(p.propina)}`:""}${p.cuentaPedida?" · Cuenta pedida":""}</p>
  ${acciones?`<div class="row">
- ${!esMesero&&p.estado==="Nuevo"?`<button class="add grow" onclick="estado('${p.folio}','En cocina')">En cocina</button>`:""}
- ${!esMesero&&p.estado==="En cocina"?`<button class="green grow" onclick="estado('${p.folio}','Listo')">¡Listo!</button>`:""}
- ${p.estado==="Listo"?`<button class="green grow" onclick="estado('${p.folio}','Entregado')">Entregado</button>`:""}
- ${esMesero&&p.estado==="Entregado"?`<button class="dark grow" onclick="pedirCuentaMesero('${p.folio}')">Pedir la cuenta</button>`:""}
- ${esDueno&&p.estado==="Entregado"?`<button class="dark grow" onclick="estado('${p.folio}','Cobrado')">Cobrado</button>`:""}
- ${esDueno?`<button class="ghost" onclick="if(confirm('¿Cancelar este pedido?'))estado('${p.folio}','Cancelado')">Cancelar</button>`:""}
+ ${!esMesero&&p.estado==="Nuevo"?`<button class="add grow" onclick="estado('${p.folio}','En cocina',this)">En cocina</button>`:""}
+ ${!esMesero&&p.estado==="En cocina"?`<button class="green grow" onclick="estado('${p.folio}','Listo',this)">¡Listo!</button>`:""}
+ ${p.estado==="Listo"?`<button class="green grow" onclick="estado('${p.folio}','Entregado',this)">Entregado</button>`:""}
+  ${esDueno&&p.estado==="Entregado"?`<button class="dark grow" onclick="estado('${p.folio}','Cobrado',this)">Cobrado</button>`:""}
+ ${esDueno?`<button class="ghost" onclick="confirmarPropio('¿Cancelar este pedido?',()=>estado('${p.folio}','Cancelado',this))">Cancelar</button>`:""}
  </div>`:""}</div>`;
 }
 function pintarPanel(){
@@ -253,8 +270,17 @@ function pintarPanel(){
  const activos=pedidos.filter(p=>["Nuevo","En cocina","Listo"].includes(p.estado));
  if(esMesero){
    const mis=mesasDeMesero(meseroId);
-   c.innerHTML=mis.map(m=>{const ps=pedidos.filter(p=>Number(p.mesa)===m&&!["Cancelado","Cobrado"].includes(p.estado));
-    return `<h2>Mesa ${m} · Te toca a ti, ${miMesero.nombre}</h2>${ps.map(p=>tarjetaPedido(p)).join("")||"<p>Sin pedidos.</p>"}`}).join("");return}
+   const limite=Date.now()-3*60*60000;
+   const rank={"Nuevo":0,"Listo":1,"En cocina":2,"Entregado":3};
+   const visibles=pedidos.filter(p=>!["Cancelado","Cobrado"].includes(p.estado)&&(isNaN(fechaOk(p))||fechaOk(p)>=limite));
+   const ocultos=pedidos.filter(p=>!["Cancelado","Cobrado"].includes(p.estado)).length-visibles.length;
+   const estadoMesa=m=>{const ps=visibles.filter(p=>Number(p.mesa)===m);if(ps.some(p=>p.estado==="Nuevo"))return["nuevo","🔴 Pedido nuevo"];if(ps.some(p=>p.estado==="Listo"))return["listo","🟢 ¡Listo para llevar!"];if(ps.some(p=>p.estado==="En cocina"))return["cocina","🟡 En cocina"];if(ps.length)return["","Entregado"];return["libre","Libre"]};
+   const grid=$("mesasGrid"); if(grid)grid.innerHTML=`<div class="mesas-grid">${mis.map(m=>{const e=estadoMesa(m);return `<button class="mesa-card ${e[0]}" onclick="document.getElementById('mesa-${m}').scrollIntoView({behavior:'smooth'})"><b>Mesa ${m}</b>${e[1]}</button>`}).join("")}</div>`;
+   c.innerHTML=(ocultos?`<p style="font-size:16px;color:#555">${ocultos} pedido(s) viejo(s) ya no se muestran aquí.</p>`:"")+mis.map(m=>{
+    const ps=visibles.filter(p=>Number(p.mesa)===m).sort((a,b)=>(rank[a.estado]??9)-(rank[b.estado]??9)||fechaOk(b)-fechaOk(a));
+    const entregados=ps.filter(p=>p.estado==="Entregado");
+    const cuenta=entregados.length&&!entregados.some(p=>p.cuentaPedida)?`<button class="btn-cuenta" onclick="pedirCuentaMesa(${m},this)">🧾 Pedir la cuenta · Mesa ${m}</button>`:(entregados.some(p=>p.cuentaPedida)?`<p style="font-size:20px;font-weight:800">🧾 Cuenta ya pedida</p>`:"");
+    return `<section class="mesero-sec" id="mesa-${m}"><h2>Mesa ${m}</h2>${ps.map(p=>tarjetaPedido(p)).join("")||"<p style='font-size:20px'>Libre. Sin pedidos.</p>"}${cuenta}</section>`}).join("");return}
  if(tab==="meseros"&&esDueno){
    c.innerHTML=`<h2>Meseros y sus mesas</h2>`+MESEROS.map(m=>`<div class="order"><h3 style="margin:4px 0">${m.nombre}</h3><p>Mesas: <b>${mesasDeMesero(m.id).join(", ")||"ninguna"}</b></p><a href="?mesero=${m.id}"><button class="dark">Abrir liga de ${m.nombre}</button></a></div>`).join("")+
    `<div class="order"><h3>Cambiar asignación</h3><p>Elige qué mesero atiende cada mesa. En la muestra el cambio se guarda en este teléfono del dueño; al instalarse queda para todos.</p>`+
@@ -263,8 +289,8 @@ function pintarPanel(){
    c.innerHTML=`<div class="grid">${activos.map(p=>tarjetaPedido(p)).join("")||"<p>Sin pedidos activos.</p>"}</div>
    <h2>Listos para llevar</h2>${pedidos.filter(p=>p.estado==="Listo").map(p=>tarjetaPedido(p)).join("")||"<p>Ninguno.</p>"}`;return}
  if(tab==="hoja"){
-   const fila=p=>`<tr><td>${esc(new Date(p.fecha).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}))}</td><td>${p.mesa}</td><td>${esc(p.nombre)}</td><td>${esc(p.platillos)}${p.nota?"<br>"+esc(String(p.nota).replace("[MUESTRA]","")):""}</td><td>${pesos(p.total)}</td><td>${pesos(p.propina)}</td><td>${p.cuentaPedida?"Cuenta pedida":""}</td><td>${esc(p.estado)}</td></tr>`;
-   const filaC=p=>`<tr><td>${esc(new Date(p.fecha).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}))}</td><td>${p.mesa}</td><td>${esc(p.nombre)}</td><td>${esc(p.platillos)}${p.nota?"<br>"+esc(String(p.nota).replace("[MUESTRA]","")):""}</td><td>${esc(p.estado)}</td><td>${espera(p)}</td></tr>`;
+   const fila=p=>`<tr><td>${esc(fechaOk(p).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}))}</td><td>${p.mesa}</td><td>${esc(p.nombre)}</td><td>${esc(p.platillos)}${p.nota?"<br>"+esc(String(p.nota).replace("[MUESTRA]","")):""}</td><td>${pesos(p.total)}</td><td>${pesos(p.propina)}</td><td>${p.cuentaPedida?"Cuenta pedida":""}</td><td>${esc(p.estado)}</td></tr>`;
+   const filaC=p=>`<tr><td>${esc(fechaOk(p).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}))}</td><td>${p.mesa}</td><td>${esc(p.nombre)}</td><td>${esc(p.platillos)}${p.nota?"<br>"+esc(String(p.nota).replace("[MUESTRA]","")):""}</td><td>${esc(p.estado)}</td><td>${espera(p)}</td></tr>`;
    c.innerHTML=`<h2>Hoja de registro</h2><h3>Pedidos</h3><div class="scrollx"><table><tr><th>Hora</th><th>Mesa</th><th>Cliente</th><th>Lo pedido</th><th>Total</th><th>Propina</th><th>Pago</th><th>Estado</th></tr>
    ${pedidos.map(fila).join("")||'<tr><td colspan="8">Ejemplo: 14:05 · Mesa 4 · Cliente · 1× Tacos al pastor · $95 · $10 · Con mesero · Nuevo</td></tr>'}</table></div>
    <p><b>Total registrado: ${pesos(pedidos.filter(p=>p.estado!=="Cancelado").reduce((s,p)=>s+Number(p.total||0)+Number(p.propina||0),0))}</b></p>
@@ -285,14 +311,14 @@ function pintarPanel(){
 function agotado(n,on){let a=JSON.parse(localStorage.getItem("muestra_agotados")||"[]");a=on?[...new Set([...a,n])]:a.filter(x=>x!==n);localStorage.setItem("muestra_agotados",JSON.stringify(a))}
 function unir(m){let g=JSON.parse(localStorage.getItem("muestra_grupo")||"[]");if(!Array.isArray(g))g=[];if(!g.includes(m)&&g.length<3)g.push(m);localStorage.setItem("muestra_grupo",JSON.stringify(g));$("grupo").textContent="Grupo: Mesas "+g.join(" y ")}
 function guardarAsignacion(t,id){const a=asignacion();a[t]=Number(id);localStorage.setItem("muestra_asignacion",JSON.stringify(a));pintarPanel()}
-async function pedirCuentaMesero(folio){await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CUENTA PEDIDA por "+miMesero.nombre});alert("Cuenta pedida. El dueño la cobra.");cargarPanel()}
-async function estado(folio,nuevo){await post({accion:"estado",token:clave,folio,estado:nuevo});cargarPanel()}
-async function responder(folio,aprobado){await post({accion:"responderCambio",token:clave,folio,aprobado});cargarPanel()}
+async function pedirCuentaMesa(m,btn){if(!ocupado(btn,"Pidiendo cuenta…"))return;const p=pedidos.find(x=>Number(x.mesa)===m&&x.estado==="Entregado");if(!p){aviso("Todavía no hay nada entregado en esta mesa");btn.disabled=false;btn.textContent="🧾 Pedir la cuenta · Mesa "+m;return}await post({accion:"solicitudCambio",folio:p.folio,texto:"[MUESTRA] CUENTA PEDIDA por "+miMesero.nombre});aviso("Cuenta pedida. El dueño la cobra.");cargarPanel()}
+async function estado(folio,nuevo,btn){if(btn&&!ocupado(btn,"Guardando…"))return;const r=await post({accion:"estado",token:clave,folio,estado:nuevo});aviso(r&&r.ok===false?"No se pudo guardar, inténtalo otra vez":"✓ "+nuevo);cargarPanel()}
+async function responder(folio,aprobado,btn){if(btn&&!ocupado(btn,"Guardando…"))return;await post({accion:"responderCambio",token:clave,folio,aprobado});aviso(aprobado?"✓ Atendido":"Rechazado");cargarPanel()}
 async function limpiarPruebas(){
- if(!confirm("¿Limpiar las pruebas de la muestra?"))return;
+ confirmarPropio("¿Limpiar las pruebas de la muestra?",async()=>{
  for(const p of pedidos.filter(p=>!["Cancelado","Cobrado"].includes(p.estado)))
    await post({accion:"estado",token:clave,folio:p.folio,estado:"Cancelado"});
- conocidos.clear();cargarPanel();alert("Pruebas limpias");
+ conocidos.clear();cargarPanel();aviso("Pruebas limpias")});
 }
 if(esCliente)vistaCliente();else vistaPanel();
 </script></body></html>
