@@ -196,8 +196,8 @@ async function pedirCuenta(){
  ${[0,10,15].map(p=>`<label style="display:block;padding:8px"><input type="radio" name="prop" value="${p}" style="width:auto"> ${p===0?"Sin propina":p+"% ("+pesos(Math.round(consumo*p/100))+")"}</label>`).join("")}
  <label style="display:block;padding:8px"><input type="radio" name="prop" value="otra" style="width:auto"> Otra cantidad</label>
  <input id="propOtra" type="number" min="0" placeholder="Cantidad de propina">
- <p>¿Cómo pagas?</p>
- ${["En caja","Con mesero","Con tarjeta"].map((p,i)=>`<label style="display:block;padding:8px"><input type="radio" name="pago" value="${p}" style="width:auto"> ${p}</label>`).join("")}
+ <p style="font-size:19px;font-weight:800">¿Cómo vas a pagar?</p>
+ ${[["💵 Efectivo en caja","Efectivo en caja"],["🙋 Efectivo con mesero","Efectivo con mesero"],["💳 Tarjeta","Tarjeta"],["📲 Transferencia","Transferencia"]].map(o=>`<label style="display:block;padding:12px;border:2px solid #ddd;border-radius:12px;margin:7px 0;font-size:19px;font-weight:700"><input type="radio" name="pago" value="${o[1]}" style="width:auto;transform:scale(1.4);margin-right:8px"> ${o[0]}</label>`).join("")}
  <button class="add big" onclick="confirmarCuenta(${consumo})">Pedir la cuenta</button>`);
 }
 async function confirmarCuenta(consumo){
@@ -206,13 +206,15 @@ async function confirmarCuenta(consumo){
  if(!pago)return aviso("Elige cómo pagas");
  let propina=sel.value==="otra"?Number($("propOtra").value||0):Math.round(consumo*Number(sel.value)/100);
  await post({accion:"propina",mesa,propina});
+ const folios=JSON.parse(localStorage.getItem("muestra_folios")||"[]"); const folio=folios[folios.length-1];
+ if(folio)await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CUENTA PEDIDA · PAGARA CON: "+pago.value});
  const total=consumo+propina;
- if(pago.value==="Con tarjeta"){
+ if(pago.value==="Tarjeta"){
    modal(`<h2>Pago con tarjeta</h2><p>Total a pagar: <b>${pesos(total)}</b></p>
    ${LINK_PAGO?`<a href="${LINK_PAGO}" target="_blank"><button class="add big">Pagar ahora</button></a>`
    :"<p>En la muestra el pago con tarjeta es simulado. Al instalarse, aquí se abre el link de pago del restaurante y no se piden datos de tarjeta en esta página.</p>"}
    <button class="ghost big" onclick="this.closest('.modal').remove()">¡Entendido!</button>`);
- }else modal(`<h2>Cuenta pedida</h2><p>Total ${pesos(total)} · Pago: ${esc(pago.value)}</p><p>Gracias por tu visita.</p>`);
+ }else modal(`<h2>Cuenta pedida</h2><p>Total ${pesos(total)} · Pagará con: <b>${esc(pago.value)}</b></p><p>Ya avisamos al dueño. Gracias por tu visita.</p>`);
 }
 
 /* ---------- COCINA / DUEÑO ---------- */
@@ -260,7 +262,7 @@ function tarjetaPedido(p,acciones=true){
  <span class="badge">Mesa ${p.mesa}</span> <span class="badge">Te atiende ${meseroDeMesa(p.mesa).nombre}</span> <span class="badge">${esc(p.estado)}</span> <span class="badge">${espera(p)}</span>
  <h3 style="margin:8px 0">${esc(p.nombre)}</h3>${esMesero?(()=>{const pt=partesPedido(p);return `${pt.bebidas.length?`<div class="bebidas"><b>🥤 Bebidas primero</b><p style="margin:6px 0">${pt.bebidas.map(esc).join("<br>")}</p>${bebidasListas(p)?'<b>✓ Bebidas entregadas</b>':`<button class="btn-bebidas" onclick="entregarBebidas('${p.folio}',this)">🥤 Bebidas entregadas</button>`}</div>`:""}${pt.comida.length?`<div class="comida"><b>🍽 Comida</b><p style="margin:6px 0">${pt.comida.map(esc).join("<br>")}</p></div>`:""}`})():`<p>${esc(p.platillos)}</p>`}
  ${p.nota?`<p>Nota: ${esc(String(p.nota).replace("[MUESTRA]",""))}</p>`:""}
- ${porCobrar?`<p style="background:#ffe1a8;padding:12px;border-radius:10px;font-size:20px;font-weight:800">🧾 Cuenta pedida · Por cobrar</p>`:""}
+ ${porCobrar?`<p style="background:#ffe1a8;padding:12px;border-radius:10px;font-size:20px;font-weight:800">🧾 Cuenta pedida · Pagará con ${esc(formaPago(p)||"forma por confirmar")}</p>`:""}
  ${p.cambioSolicitado&&!String(p.cambioSolicitado).includes("BEBIDAS ENTREGADAS")&&!String(p.cambioSolicitado).includes("CUENTA PEDIDA")?`<p style="background:${llamada?"#ffe1a8":"#eef"};padding:10px;border-radius:10px"><b>${llamada?"🔔 ":"Cambio pedido: "}</b>${esc(String(p.cambioSolicitado).replace("[MUESTRA]",""))}</p>
  <div class="row"><button class="green" onclick="responder('${p.folio}',true,this)">Aprobar / Atendido</button>
  <button class="ghost" onclick="responder('${p.folio}',false,this)">Rechazar</button></div>`:""}
@@ -269,7 +271,7 @@ function tarjetaPedido(p,acciones=true){
  ${!esMesero&&p.estado==="Nuevo"?`<button class="add grow" onclick="estado('${p.folio}','En cocina',this)">En cocina</button>`:""}
  ${!esMesero&&p.estado==="En cocina"?`<button class="green grow" onclick="estado('${p.folio}','Listo',this)">¡Listo!</button>`:""}
  ${p.estado==="Listo"?`<button class="green grow" onclick="estado('${p.folio}','Entregado',this)">${esMesero?"🍽 Comida entregada":"Entregado"}</button>`:""}
-  ${porCobrar?`<button class="dark grow" style="min-height:64px;font-size:22px" onclick="cobrar('${p.folio}',${Number(p.total||0)+Number(p.propina||0)},${p.mesa})">🧾 Cobrar ${pesos(Number(p.total||0)+Number(p.propina||0))}</button>`:esDueno&&p.estado==="Entregado"?`<span style="align-self:center;font-weight:700;color:#555">Esperando que pidan la cuenta</span>`:""}
+  ${porCobrar?`<button class="dark grow" style="min-height:64px;font-size:22px" onclick="cobrar('${p.folio}',${Number(p.total||0)+Number(p.propina||0)},${p.mesa},'${esc(formaPago(p))}',this)">🧾 Cobrar ${pesos(Number(p.total||0)+Number(p.propina||0))}</button>`:esDueno&&p.estado==="Entregado"?`<span style="align-self:center;font-weight:700;color:#555">Esperando que pidan la cuenta</span>`:""}
  ${esDueno?`<button class="ghost" onclick="confirmarPropio('¿Cancelar este pedido?',()=>estado('${p.folio}','Cancelado',this))">Cancelar</button>`:""}
  </div>`:""}</div>`;
 }
@@ -287,7 +289,7 @@ function pintarPanel(){
    c.innerHTML=(ocultos?`<p style="font-size:16px;color:#555">${ocultos} pedido(s) viejo(s) ya no se muestran aquí.</p>`:"")+mis.map(m=>{
     const ps=visibles.filter(p=>Number(p.mesa)===m).sort((a,b)=>(rank[a.estado]??9)-(rank[b.estado]??9)||fechaOk(b)-fechaOk(a));
     const entregados=ps.filter(p=>p.estado==="Entregado");
-    const cuenta=entregados.length&&!entregados.some(cuentaPedida)?`<button class="btn-cuenta" onclick="pedirCuentaMesa(${m},this)">🧾 Pedir la cuenta · Mesa ${m}</button>`:(entregados.some(cuentaPedida)?`<p style="font-size:20px;font-weight:800">🧾 Cuenta ya pedida · El dueño cobra</p>`:"");
+    const cuenta=entregados.length&&!entregados.some(cuentaPedida)?`<button class="btn-cuenta" onclick="pedirCuentaMesa(${m},this)">🧾 Pedir la cuenta · Mesa ${m}</button>`:(entregados.some(cuentaPedida)?`<p style="font-size:20px;font-weight:800">🧾 Cuenta ya pedida${(()=>{const f=formaPago(entregados.find(cuentaPedida)||{});return f?" · Pagará con "+esc(f):""})()} · El dueño cobra</p>`:"");
     return `<section class="mesero-sec" id="mesa-${m}"><h2>Mesa ${m}</h2>${ps.map(p=>tarjetaPedido(p)).join("")||"<p style='font-size:20px'>Libre. Sin pedidos.</p>"}${cuenta}</section>`}).join("");return}
  if(tab==="meseros"&&esDueno){
    c.innerHTML=`<h2>Meseros y sus mesas</h2>`+MESEROS.map(m=>`<div class="order"><h3 style="margin:4px 0">${m.nombre}</h3><p>Mesas: <b>${mesasDeMesero(m.id).join(", ")||"ninguna"}</b></p><a href="?mesero=${m.id}"><button class="dark">Abrir liga de ${m.nombre}</button></a></div>`).join("")+
@@ -324,12 +326,16 @@ function cajaUnir(){const g=grupoMesas();const total=pedidos.filter(p=>g.include
 function unir(m){let g=grupoMesas();if(g.includes(m))g=g.filter(x=>x!==m);else if(g.length<3)g.push(m);else{aviso("Máximo 3 mesas unidas");return}g.sort((a,b)=>a-b);localStorage.setItem("muestra_grupo",JSON.stringify(g));aviso(g.length>=2?"🔗 Mesas "+g.join(" + ")+" unidas":"Mesa "+m+" elegida");pintarPanel()}
 function separarMesas(){localStorage.removeItem("muestra_grupo");aviso("Mesas separadas. Los pedidos no se borran.");pintarPanel()}
 function guardarAsignacion(t,id){const a=asignacion();a[t]=Number(id);localStorage.setItem("muestra_asignacion",JSON.stringify(a));pintarPanel()}
-async function pedirCuentaMesa(m,btn){if(!ocupado(btn,"Pidiendo cuenta…"))return;const p=pedidos.find(x=>Number(x.mesa)===m&&x.estado==="Entregado");if(!p){aviso("Todavía no hay nada entregado en esta mesa");btn.disabled=false;btn.textContent="🧾 Pedir la cuenta · Mesa "+m;return}await post({accion:"solicitudCambio",folio:p.folio,texto:"[MUESTRA] CUENTA PEDIDA por "+miMesero.nombre});aviso("Cuenta pedida. El dueño la cobra.");cargarPanel()}
-function formaPago(p){const m=String(p.cambioSolicitado||"").match(/PAGO:\s*([^\]]+)/);return m?m[1].trim():""}
-function cobrar(folio,total,mesa){
- modal(`<h2>🧾 Cobrar ${pesos(total)} · Mesa ${mesa}</h2><p style="font-size:19px">¿Cómo pagó el cliente?</p>
+function pedirCuentaMesa(m,btn){const p=pedidos.find(x=>Number(x.mesa)===m&&x.estado==="Entregado");if(!p){aviso("Todavía no hay nada entregado en esta mesa");return}
+ modal(`<h2>🧾 Pedir la cuenta · Mesa ${m}</h2><p style="font-size:19px">¿Cómo va a pagar el cliente?</p>
+ ${[["💵 Efectivo en caja","Efectivo en caja"],["🙋 Efectivo con mesero","Efectivo con mesero"],["💳 Tarjeta","Tarjeta"],["📲 Transferencia","Transferencia"]].map(o=>`<button class="dark big" style="min-height:64px;font-size:21px;margin:7px 0;width:100%" onclick="confirmarCuentaMesa('${p.folio}','${o[1]}',this)">${o[0]}</button>`).join("")}
+ <button class="ghost big" onclick="this.closest('.modal').remove()">Cancelar</button>`)}
+async function confirmarCuentaMesa(folio,forma,btn){if(!ocupado(btn,"Pidiendo cuenta…"))return;document.querySelectorAll(".modal button").forEach(b=>b.disabled=true);await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CUENTA PEDIDA · PAGARA CON: "+forma});document.querySelector(".modal")?.remove();aviso("Cuenta pedida · Pagará con "+forma+". El dueño cobra.");cargarPanel()}
+function formaPago(p){const t=String(p.cambioSolicitado||"");const m=t.match(/PAGARA CON:\s*([^\]·]+)/)||t.match(/PAGO:\s*([^\]]+)/);return m?m[1].trim():""}
+function cobrar(folio,total,mesa,forma,btn){
+ if(forma){confirmarPago(folio,forma,btn);return}
+ modal(`<h2>🧾 Cobrar ${pesos(total)} · Mesa ${mesa}</h2><p style="font-size:19px">El cliente no eligió forma de pago en la página. Elige la que te confirmó:</p>
  ${[["💵 Efectivo en caja","Efectivo en caja"],["🙋 Efectivo con mesero","Efectivo con mesero"],["💳 Tarjeta","Tarjeta"],["📲 Transferencia","Transferencia"]].map(o=>`<button class="dark big" style="min-height:68px;font-size:22px;margin:7px 0;width:100%" onclick="confirmarPago('${folio}','${o[1]}',this)">${o[0]}</button>`).join("")}
- <p style="color:#555">Tarjeta en la muestra es simulada, sin pedir datos.</p>
  <button class="ghost big" onclick="this.closest('.modal').remove()">Cancelar</button>`);
 }
 async function confirmarPago(folio,forma,btn){
