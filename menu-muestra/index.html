@@ -90,7 +90,7 @@ function meseroDeMesa(t){const id=asignacion()[t];return MESEROS.find(m=>m.id===
 function mesasDeMesero(id){const a=asignacion();return Array.from({length:TOTAL_MESAS},(_,i)=>i+1).filter(t=>Number(a[t])===Number(id))}
 const mesa=Math.min(TOTAL_MESAS,Math.max(1,parseInt(P.get("mesa")||"1",10)||1));
 const meseroId=Math.min(4,Math.max(1,parseInt(P.get("mesero")||"1",10)||1));
-const esFactura=P.get("factura")==="1", esCliente=!esFactura&&P.has("mesa"), esCocina=P.get("vista")==="cocina", esMesero=P.has("mesero"), esDueno=!esFactura&&!esMesero&&(P.get("dueno")==="1"||(!esCliente&&!esCocina));
+const esTicket=P.has("ticket")&&P.get("factura")!=="1", esFactura=P.get("factura")==="1", esCliente=!esFactura&&!esTicket&&P.has("mesa"), esCocina=P.get("vista")==="cocina", esMesero=P.has("mesero"), esDueno=!esFactura&&!esTicket&&!esMesero&&(P.get("dueno")==="1"||(!esCliente&&!esCocina));
 const miMesero=MESEROS.find(m=>m.id===meseroId);
 const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pesos=n=>"$"+Number(n||0).toLocaleString("es-MX");
@@ -344,6 +344,8 @@ function imprimirNota(foliosCsv,pagador,etiqueta){
   ${factura?`<div class="linea"></div><div class="b">🧾 Factura solicitada</div><div>${esc(factura)}</div>`:""}
   <div class="linea"></div><div class="c b">¿Necesita factura?</div>
   <div class="c" style="word-break:break-all">${esc(location.origin+location.pathname+"?factura=1&mesa="+ps[0].mesa+"&ticket="+g.entregados[0].folio)}</div>
+  <div class="c b">Ver tu ticket:</div>
+  <div class="c" style="word-break:break-all">${esc(location.origin+location.pathname+"?ticket="+g.entregados.map(p=>p.folio).join(",")+"&mesa="+ps[0].mesa)}</div>
   <div class="linea"></div><div class="c">Gracias por su visita</div>
   <div class="c">Muestra · este papel no es factura</div>`);
 }
@@ -406,6 +408,37 @@ async function enviarApartadoFactura(btn){
   <p style="font-size:19px">Mesa ${mesaFac} · Ticket ${esc(ticket)}</p>
   <p>El dueño ya ve tu solicitud en su panel, marcada en tu cuenta.</p>
   <p style="color:#555">En la muestra no se timbra ninguna factura real.</p></div></div>`;
+}
+
+
+async function vistaTicket(){
+ const folios=(P.get("ticket")||"").split(",").map(x=>x.trim()).filter(Boolean);
+ $("app").innerHTML=`<div class="panel" style="max-width:520px;margin:0 auto"><p style="font-size:19px">Cargando tu ticket…</p></div>`;
+ const ps=[];
+ for(const folio of folios){try{const r=await post({accion:"miPedido",folio});const ped=r.pedido||r;if(ped&&ped.folio)ps.push(ped)}catch(e){}}
+ if(!ps.length){$("app").innerHTML=`<div class="panel" style="max-width:520px;margin:0 auto"><div class="order"><h1>🧾 Ticket no encontrado</h1><p>Revisa la liga o pide tu nota al mesero.</p></div></div>`;return}
+ pedidos=ps;
+ const pagador=P.get("pagador")||pagadorDe(ps[0]);
+ const grupos=gruposPagador(ps); const g=grupos.find(x=>x.pagador===pagador)||grupos[0]||
+   {pagador,nombres:[...new Set(ps.map(p=>p.nombre))],entregados:ps,consumo:ps.reduce((a,p)=>a+Number(p.total||0),0),propina:ps.reduce((a,p)=>a+Number(p.propina||0),0),total:0,forma:""};
+ if(!g.total)g.total=g.consumo+g.propina;
+ const factura=facturaDe(ps);
+ const detalle=ps.map(p=>`<p style="margin:8px 0"><b>${esc(p.nombre)}</b><br>${String(p.platillos||"").split(";").map(x=>esc(x.trim())).filter(Boolean).join("<br>")}<br><b>${pesos(p.total)}</b></p>`).join("");
+ $("app").innerHTML=`<div class="panel" style="max-width:520px;margin:0 auto">
+  <div class="order" style="font-family:ui-monospace,Menlo,Consolas,monospace">
+   <h1 style="text-align:center;margin:4px 0">La Brasa de Oro</h1>
+   <h2 style="text-align:center;margin:4px 0">🧾 NOTA / TICKET DE CUENTA</h2>
+   <p>Mesa ${ps[0].mesa} · Mesero: ${esc(meseroDeMesa(ps[0].mesa).nombre)}<br>${fechaHora()}<br>
+   Paga: <b>${esc(g.pagador)}</b> · Cubre: ${g.nombres.map(esc).join(", ")}</p>
+   <hr>${detalle}<hr>
+   <p style="font-size:19px">Consumo ${pesos(g.consumo)}<br>Propina ${pesos(g.propina)}<br><b style="font-size:24px">TOTAL ${pesos(g.total)}</b>
+   ${g.forma?`<br>Forma de pago: <b>${esc(g.forma)}</b>`:""}</p>
+   ${factura?`<p style="background:#e8f5e9;padding:12px;border-radius:10px"><b>🧾 Factura solicitada</b><br>${esc(factura)}</p>`:""}
+   <p style="text-align:center">Gracias por su visita<br><span style="color:#555">Muestra · este ticket no es factura</span></p>
+  </div>
+  <button class="dark big" style="margin:10px 0" onclick="imprimirNota('${folios.join(",")}','${esc(g.pagador)}','Mesa ${ps[0].mesa}')">🖨 Imprimir nota/ticket cuenta</button>
+  ${factura?"":`<a href="?factura=1&mesa=${ps[0].mesa}&ticket=${folios[0]}&pagador=${encodeURIComponent(g.pagador)}"><button class="add big">🧾 Solicitar factura</button></a>`}
+ </div>`;
 }
 
 /* ---------- COCINA / DUEÑO ---------- */
@@ -560,6 +593,7 @@ function cajaCuenta(u,ps){
   ${facturaDe(g.entregados)?`<p style="background:#e8f5e9;padding:12px;border-radius:10px;font-size:18px"><b>🧾 Factura solicitada</b><br>${esc(facturaDe(g.entregados))}<br><span style="color:#555">Muestra: todavía no se timbra.</span></p>`:""}
   <div class="row" style="margin:8px 0">
    <button class="ghost grow" style="min-height:60px;font-size:19px;font-weight:800" onclick="imprimirNota('${g.entregados.map(p=>p.folio).join(",")}','${esc(g.pagador)}','${esc(etiqueta)}')">🖨 Imprimir nota/ticket cuenta</button>
+   <button class="ghost grow" style="min-height:60px;font-size:19px;font-weight:800" onclick="window.open('?ticket=${g.entregados.map(p=>p.folio).join(",")}&mesa=${ps[0].mesa}&pagador='+encodeURIComponent('${esc(g.pagador)}'),'_blank')">🧾 Ver ticket</button>
    ${facturaDe(g.entregados)?"":`<button class="ghost grow" style="min-height:60px;font-size:19px;font-weight:800" onclick="window.open('?factura=1&mesa=${ps[0].mesa}&ticket=${g.entregados[0].folio}&pagador='+encodeURIComponent('${esc(g.pagador)}'),'_blank')">🧾 Solicitar factura</button>`}
   </div>
   ${g.pendientes?`<p style="font-size:19px;font-weight:800">Faltan ${g.pendientes} pedido(s) de este pagador por entregar antes de cobrar.</p>`
@@ -584,5 +618,5 @@ async function limpiarPruebas(){
    await post({accion:"estado",token:clave,folio:p.folio,estado:"Cancelado"});
  conocidos.clear();cargarPanel();aviso("Pruebas limpias")});
 }
-if(esFactura)vistaFactura();else if(esCliente)vistaCliente();else vistaPanel();
+if(esTicket)vistaTicket();else if(esFactura)vistaFactura();else if(esCliente)vistaCliente();else vistaPanel();
 </script></body></html>
