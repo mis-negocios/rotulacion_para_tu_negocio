@@ -553,14 +553,18 @@ function pintarPanel(){
 }
 function agotado(n,on){let a=JSON.parse(localStorage.getItem("muestra_agotados")||"[]");a=on?[...new Set([...a,n])]:a.filter(x=>x!==n);localStorage.setItem("muestra_agotados",JSON.stringify(a))}
 function grupoMesas(){try{let g=JSON.parse(localStorage.getItem("muestra_grupo")||"[]");return Array.isArray(g)?g.map(Number).filter(m=>m>=1&&m<=TOTAL_MESAS):[]}catch(e){return[]}}
+let unirAbierto=false;
+function toggleUnir(){unirAbierto=!unirAbierto;pintarPanel()}
 function cajaUnir(){const g=grupoMesas();const total=pedidos.filter(p=>g.includes(Number(p.mesa))&&!["Cancelado","Cobrado"].includes(p.estado)).reduce((s,p)=>s+Number(p.total||0),0);
+ if(!unirAbierto)return `<div class="order" style="border:3px solid #111;padding:10px"><button class="dark" style="min-height:56px;font-size:19px;width:100%;font-weight:800" onclick="toggleUnir()">🔗 ${g.length>=2?`Mesas ${g.join(" + ")} unidas · Cuenta del grupo: ${pesos(total)}`:"Unir mesas"} ▾</button></div>`;
  return `<div class="order" style="border:3px solid #111"><h2 style="margin:4px 0">🔗 Unir mesas</h2>
  <p style="font-size:18px;margin:6px 0">Toca 2 o 3 mesas para unirlas en una sola cuenta. Toca otra vez una mesa para quitarla.</p>
  <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${Array.from({length:TOTAL_MESAS},(_,i)=>i+1).map(m=>`<button onclick="unir(${m})" style="min-height:56px;font-size:18px;font-weight:800;border-radius:12px;border:2px solid #111;background:${g.includes(m)?"#111":"#fff"};color:${g.includes(m)?"#fff":"#111"}">${g.includes(m)?"✓ ":""}Mesa ${m}</button>`).join("")}</div>
  <p style="font-size:20px;font-weight:800;margin:10px 0">${g.length>=2?`✅ Mesas ${g.join(" + ")} unidas · Cuenta del grupo: ${pesos(total)}`:g.length===1?`Mesa ${g[0]} elegida. Toca otra mesa para unirla.`:"Sin mesas unidas"}</p>
- ${g.length?`<button class="dark" style="min-height:56px;font-size:18px;width:100%" onclick="separarMesas()">Separar mesas</button>`:""}</div>`}
-function unir(m){let g=grupoMesas();if(g.includes(m))g=g.filter(x=>x!==m);else if(g.length<3)g.push(m);else{aviso("Máximo 3 mesas unidas");return}g.sort((a,b)=>a-b);localStorage.setItem("muestra_grupo",JSON.stringify(g));aviso(g.length>=2?"🔗 Mesas "+g.join(" + ")+" unidas":"Mesa "+m+" elegida");pintarPanel()}
-function separarMesas(){localStorage.removeItem("muestra_grupo");aviso("Mesas separadas. Los pedidos no se borran.");pintarPanel()}
+ ${g.length?`<button class="dark" style="min-height:56px;font-size:18px;width:100%;margin-bottom:8px" onclick="separarMesas()">Separar mesas</button>`:""}
+ <button class="ghost" style="min-height:52px;font-size:18px;width:100%" onclick="toggleUnir()">Cerrar ▴</button></div>`}
+function unir(m){let g=grupoMesas();const antes=g.length;if(g.includes(m))g=g.filter(x=>x!==m);else if(g.length<3)g.push(m);else{aviso("Máximo 3 mesas unidas");return}g.sort((a,b)=>a-b);localStorage.setItem("muestra_grupo",JSON.stringify(g));if(g.length>=2&&g.length>antes)unirAbierto=false;aviso(g.length>=2?"🔗 Mesas "+g.join(" + ")+" unidas":"Mesa "+m+" elegida");pintarPanel()}
+function separarMesas(){localStorage.removeItem("muestra_grupo");unirAbierto=false;aviso("Mesas separadas. Los pedidos no se borran.");pintarPanel()}
 function guardarAsignacion(t,id){const a=asignacion();a[t]=Number(id);localStorage.setItem("muestra_asignacion",JSON.stringify(a));pintarPanel()}
 function pagadorDe(p){const m=String(p.nota||"").match(/PAGADOR:\s*([^·\]]+)/)||String(p.cambioSolicitado||"").match(/PAGADOR:\s*([^·\]]+)/);return m?m[1].trim():String(p.nombre||"Sin nombre")}
 function propinaTexto(p){const m=String(p.cambioSolicitado||"").match(/PROPINA:\s*\$?(\d+(?:\.\d+)?)/);return m?Number(m[1]):null}
