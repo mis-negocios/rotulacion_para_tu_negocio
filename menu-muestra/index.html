@@ -195,6 +195,82 @@ function nuevoPlato(){const bar=document.getElementById('platoBar'),inp=document
  if(inp){inp.value="";const chip=document.getElementById('platoChip');if(chip)chip.textContent='🍽 ';
   setTimeout(()=>{vistaCliente();document.getElementById('welcome')?.remove();const i2=document.getElementById('platoActual');if(i2){i2.value="";i2.focus()}},520)}
  else{vistaCliente();document.getElementById('welcome')?.remove()}}
+function notasRapidasDe(n){const p=PLATILLOS.find(x=>x[0]===n)||[];const c=p[3]||"";
+ if(n==="Agua de horchata"||n==="Agua de jamaica")return["Con hielo","Sin hielo"];
+ if(n==="Coca-Cola"||n==="Pepsi")return["Al tiempo","Fría","Con hielo","En vaso con hielo","Con limón"];
+ if(n==="Jarritos")return["Tamarindo","Mandarina","Lima","Piña","Tutifruti","Manzana","Al tiempo","Frío"];
+ if(n==="Boing")return["Mango","Guayaba","Fresa","Al tiempo","Frío"];
+ if(n==="Agua mineral")return["Con hielo","Sin hielo","Con limón"];
+ if(c==="Tacos")return["Sin cebolla","Con todo","Sin cilantro","Bien dorada","Sin picante","Con queso","Salsa aparte","Con limón"];
+ if(c==="Antojitos")return["Sin cebolla","Con todo","Sin crema","Sin queso","Salsa aparte","Sin picante"];
+ if(c==="Platillos fuertes")return["Sin cebolla","Sin picante","Salsa aparte","Con tortillas"];
+ if(c==="Postres")return["Para compartir","Sin caramelo"];
+ return[]}
+function ejemploNota(n){const p=PLATILLOS.find(x=>x[0]===n)||[];
+ if(p[3]==="Bebidas")return n.startsWith("Agua de")?"Ej. con hielo":"Ej. al tiempo";
+ if(p[3]==="Postres")return"Ej. para compartir";
+ return"Ej. sin cebolla"}
+function notaPlatillo(n){const para=(platoActual||nombre||"").trim();
+ const actual=cartItems().find(l=>l.nombre===n&&paraDe(l)===para&&l.nota);
+ modal(`<h2>Nota para ${esc(n)}</h2>
+ <label>¿Para quién es?</label><input id="notaPara" value="${esc(para)}" placeholder="Nombre, ej. Abby" autocomplete="off">
+ <label>Nota</label><input id="notaTxt" value="${esc(actual?actual.nota:"")}" placeholder="${ejemploNota(n)}" autocomplete="off">
+ <div class="row">${notasRapidasDe(n).map(o=>`<button class="ghost" onclick="agregarNotaRapida('${o}')">${o}</button>`).join("")}</div>
+ <button class="add big" style="margin-top:14px" onclick="guardarNotaPlatillo('${esc(n)}')">Guardar nota</button>
+ <button class="ghost big" style="margin-top:8px" onclick="this.closest('.modal').remove()">Cancelar</button>`)}
+function agregarNotaRapida(o){const t=$("notaTxt");if(!t)return;const partes=t.value.split(",").map(x=>x.trim()).filter(Boolean);
+ if(!partes.some(x=>x.toLowerCase()===o.toLowerCase()))partes.push(o);t.value=partes.join(", ")}
+function guardarNotaPlatillo(n){const para=($("notaPara")?.value||"").trim(),nota=($("notaTxt")?.value||"").trim();
+ if(!para)return aviso("Escribe para quién es");
+ if(!nota)return aviso("Escribe la nota o toca una opción");
+ platoActual=para;
+ let l=lineas.find(x=>x.nombre===n&&paraDe(x)===para&&x.nota===nota&&x.cantidad>0);
+ if(!l){l=lineas.find(x=>x.nombre===n&&paraDe(x)===para&&!x.nota&&x.cantidad>0);
+  if(l)l.nota=nota;else lineas.push({id:seqLinea++,nombre:n,cantidad:1,nota,para})}
+ document.querySelector(".modal")?.remove();vistaCliente();$("welcome")?.remove();aviso("Nota guardada para "+para)}
+function guardarCamposConfirm(){if(!$("nom"))return;
+ window._confirm={nom:$("nom").value,pagador:$("pagador")?.value||"",notaG:$("notaG")?.value||"",ids:cartItems().map(l=>l.id)}}
+function confirmarPedido(){if(!cartItems().length)return aviso("Agrega algo del menú primero");
+ guardarCamposConfirm();
+ let c=window._confirm||{};
+ if(c.ids&&c.ids.length&&!c.ids.some(id=>cartItems().some(l=>l.id===id)))c={nom:c.nom,pagador:c.pagador,notaG:""};
+ const nom=c.nom||nombre||platos()[0].para,pagador=c.pagador||nombre||platos()[0].para,notaG=c.notaG||"";
+ window._confirm={nom,pagador,notaG,ids:cartItems().map(l=>l.id)};
+ document.querySelectorAll(".modal").forEach(m=>m.remove());
+ modal(`<h2>Confirmar pedido · Mesa ${mesa}</h2>
+ <p>Un plato por persona, con sus tacos y su bebida. Puedes cambiar cantidades, notas o quitar antes de mandarlo.</p>
+ ${platos().map(g=>`<h3>🍽 Plato de ${esc(g.para)} · ${pesos(g.subtotal)}</h3>
+  ${g.items.map(l=>`<div style="border:2px solid #eee;border-radius:14px;padding:10px;margin:8px 0">
+   <b>${esc(l.nombre)}</b> · ${pesos(precioDe(l.nombre))}${l.nota?`<br>Nota para ${esc(g.para)}: <b>${esc(l.nota)}</b>`:""}
+   <div class="row" style="margin-top:8px"><button class="dark" onclick="cambiarCantidadLinea(${l.id},-1)">−</button><b>${l.cantidad}</b>
+   <button class="dark" onclick="cambiarCantidadLinea(${l.id},1)">+</button>
+   <button class="ghost grow" onclick="cambiarPlatilloLinea(${l.id})">Cambiar platillo</button>
+   <button class="red" onclick="quitarLinea(${l.id})">Quitar</button></div></div>`).join("")}`).join("")}
+ <label>Tu nombre</label><input id="nom" value="${esc(nom)}" placeholder="Nombre" autocomplete="off">
+ <label>¿Quién paga este pedido?</label><input id="pagador" value="${esc(pagador)}" placeholder="Nombre de quien paga" autocomplete="off">
+ <label>Nota general</label><input id="notaG" value="${esc(notaG)}" placeholder="Ej. salsa aparte para la mesa" autocomplete="off">
+ <p style="font-size:22px;font-weight:800">Total ${pesos(cartTotal())}</p>
+ <button class="add big" onclick="enviarPedido(this)">Mandar a cocina</button>
+ <button class="ghost big" style="margin-top:8px" onclick="guardarCamposConfirm();this.closest('.modal').remove()">Volver al menú sin perder mi pedido</button>`)}
+function cambiarCantidadLinea(id,d){guardarCamposConfirm();const l=lineas.find(x=>x.id===id);if(!l)return;
+ l.cantidad=Math.max(0,l.cantidad+d);if(!l.cantidad)lineas=lineas.filter(x=>x!==l);
+ if(!cartItems().length){document.querySelectorAll(".modal").forEach(m=>m.remove());vistaCliente();$("welcome")?.remove();return aviso("Pedido vacío")}
+ confirmarPedido()}
+function quitarLinea(id){guardarCamposConfirm();lineas=lineas.filter(x=>x.id!==id);
+ if(!cartItems().length){document.querySelectorAll(".modal").forEach(m=>m.remove());vistaCliente();$("welcome")?.remove();return aviso("Pedido vacío")}
+ confirmarPedido()}
+function cambiarPlatilloLinea(id){guardarCamposConfirm();const l=lineas.find(x=>x.id===id);if(!l)return;
+ document.querySelectorAll(".modal").forEach(m=>m.remove());
+ modal(`<h2>Cambiar platillo</h2><p>Para ${esc(paraDe(l))}: elige el nuevo platillo. Se conserva la cantidad.</p>
+ <div class="lista-grid">${PLATILLOS.map(p=>`<button onclick="reemplazarPlatillo(${id},'${esc(p[0])}')">${esc(p[0])} · ${pesos(p[1])}</button>`).join("")}</div>
+ <button class="ghost big" style="margin-top:12px" onclick="confirmarPedido()">Volver a confirmar</button>`)}
+function reemplazarPlatillo(id,n){const l=lineas.find(x=>x.id===id);if(!l)return;
+ const antes=PLATILLOS.find(p=>p[0]===l.nombre),nuevo=PLATILLOS.find(p=>p[0]===n);
+ if(antes&&nuevo&&antes[3]!==nuevo[3])l.nota="";
+ l.nombre=n;if(nuevo)cat=nuevo[3];
+ const otra=lineas.find(x=>x!==l&&x.nombre===l.nombre&&paraDe(x)===paraDe(l)&&(x.nota||"")===(l.nota||""));
+ if(otra){otra.cantidad+=l.cantidad;lineas=lineas.filter(x=>x!==l)}
+ vistaCliente();$("welcome")?.remove();confirmarPedido()}
 async function enviarPedido(btn){
  nombre=$("nom").value.trim(); if(!nombre)return aviso("Escribe tu nombre");
  localStorage.setItem("muestra_nombre",nombre); btn.disabled=true; btn.textContent="Enviando…";
