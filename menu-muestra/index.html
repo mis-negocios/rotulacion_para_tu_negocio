@@ -13,6 +13,18 @@ button{font:inherit;cursor:pointer;border:0;border-radius:14px;padding:12px 16px
 .cats{flex:0 0 auto;display:flex;gap:6px;overflow-x:auto;padding:6px 8px;scrollbar-width:none;background:rgba(20,12,4,.96)}
 .cats::-webkit-scrollbar{display:none}
 .cats button{white-space:nowrap;background:#3a2410;color:#ffd98a;padding:7px 14px;font-size:14px;border-radius:99px}.cats button.on{background:#f5a623;color:#201203}
+.plato-bar{flex:0 0 auto;display:flex;gap:8px;align-items:center;padding:8px 12px;background:rgba(255,248,236,.82);backdrop-filter:blur(6px);border-bottom:2px solid rgba(240,217,168,.8);color:#2a1806;width:100%;margin-left:0;transition:width .5s cubic-bezier(.22,1,.36,1),margin .5s cubic-bezier(.22,1,.36,1),background .5s,border-radius .5s,padding .5s;position:relative;z-index:15}
+.plato-bar b{font-size:18px;white-space:nowrap;color:#2a1806;flex:0 0 auto;transition:opacity .3s,max-width .5s;max-width:130px;overflow:hidden}
+.plato-bar input{flex:1 1 auto;min-width:0;width:100%;font-size:19px;padding:9px 10px;border:2px solid #d9b96a;border-radius:12px;background:rgba(255,255,255,.62);color:#2a1806;transition:opacity .3s,max-width .5s,padding .5s,background .4s}
+.plato-bar input::placeholder{color:#7a5a28}
+.plato-bar:focus-within{background:rgba(255,248,236,.62)}
+.plato-bar:focus-within input{background:rgba(255,255,255,.42)}
+.plato-bar .otro{flex:0 0 auto;white-space:nowrap;padding:10px 12px;position:relative;z-index:2}
+.plato-bar .chip{display:none;white-space:nowrap;font-weight:800;color:#2a1806;overflow:hidden;text-overflow:ellipsis}
+.plato-bar.corrida{width:min(248px,78%);margin-left:auto;background:rgba(255,248,236,.55);border-radius:0 0 0 20px;padding:6px 8px;cursor:pointer}
+.plato-bar.corrida b,.plato-bar.corrida input{opacity:0;max-width:0;padding-left:0;padding-right:0;border-width:0;pointer-events:none}
+.plato-bar.corrida .chip{display:block;flex:1 1 auto;min-width:0}
+.plato-bar.corrida .otro{padding:8px 10px;font-size:14px}
 .reel{flex:1 1 auto;min-height:0;scroll-snap-type:y mandatory;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
 .reel::-webkit-scrollbar{display:none}
 .card{scroll-snap-align:start;scroll-snap-stop:always;position:relative;height:100%;overflow:hidden}
@@ -132,7 +144,7 @@ function ocupado(btn,txt){if(!btn||btn.disabled)return false;btn.disabled=true;b
 function beep(n=3){try{const C=new(window.AudioContext||window.webkitAudioContext)();let t=C.currentTime;for(let i=0;i<n;i++){const o=C.createOscillator(),g=C.createGain();o.frequency.value=880;g.gain.value=.18;o.connect(g).connect(C.destination);o.start(t);o.stop(t+.22);t+=.3}}catch(e){} if(navigator.vibrate)navigator.vibrate([200,100,200])}
 
 /* ---------- CLIENTE ---------- */
-let cat="Tacos",lineas=[],seqLinea=1,nombre=localStorage.getItem("muestra_nombre")||"",platoActual=nombre,bienvenidaVista=false;
+let cat="Tacos",lineas=[],seqLinea=1,nombre=localStorage.getItem("muestra_nombre")||"",platoActual=nombre,bienvenidaVista=false,platoBarCorrida=false;
 function precioDe(n){return (PLATILLOS.find(p=>p[0]===n)||[])[1]||0}
 function cartItems(){return lineas.filter(l=>l.cantidad>0)}
 function paraDe(l){return (l.para||"").trim()||nombre||"Sin nombre"}
@@ -153,12 +165,13 @@ function vistaCliente(){
  <div class="top"><span class="mesa-tag">Mesa ${mesa} · ${meseroDeMesa(mesa).nombre}</span><button class="add" onclick="llamarMesero()">🔔 ${meseroDeMesa(mesa).nombre}</button>
  <button class="ghost" onclick="miConsumo()">Mi consumo</button><button class="ghost" onclick="pedirCuenta()">La cuenta</button>${cfg().facturacion?`<button class="ghost" onclick="abrirApartadoFactura()">🧾 Factura</button>`:""}</div>
  <div class="cats">${cats.map(c=>`<button class="${c===cat?'on':''}" onclick="cat='${c}';vistaCliente()">${c}</button>`).join("")}</div>
- <div style="display:flex;gap:8px;align-items:center;padding:8px 12px;background:#fff8ec;border-bottom:2px solid #f0d9a8">
-  <b style="font-size:19px;white-space:nowrap">🍽 Plato de:</b>
-  <input id="platoActual" value="${esc(platoActual)}" placeholder="Nombre, ej. Abby" style="flex:1;min-width:0;font-size:19px;padding:10px;border:2px solid #d9b96a;border-radius:12px" onchange="platoActual=this.value.trim();vistaCliente();document.getElementById('welcome')?.remove()">
-  <button class="add" style="white-space:nowrap" onclick="nuevoPlato()">+ Otro plato</button></div>
+ <div class="plato-bar${platoBarCorrida?" corrida":""}" id="platoBar" onclick="if(platoBarCorrida){platoBarCorrida=false;this.classList.remove('corrida');setTimeout(()=>document.getElementById('platoActual')?.focus(),60)}">
+  <b>🍽 Plato de:</b>
+  <input id="platoActual" value="${esc(platoActual)}" placeholder="Nombre, ej. Abby" autocomplete="off" oninput="platoActual=this.value.trim();document.getElementById('platoChip').textContent='🍽 '+platoActual" onchange="platoActual=this.value.trim()">
+  <span class="chip" id="platoChip">🍽 ${esc(platoActual)}</span>
+  <button class="add otro" onclick="event.stopPropagation();nuevoPlato()">+ Otro plato</button></div>
  <div style="padding:8px 12px;background:#fff;border-bottom:2px solid #f0d9a8"><b>${cat} (${PLATILLOS.filter(p=>p[3]===cat).length}):</b> ${PLATILLOS.filter(p=>p[3]===cat).map((p,i)=>`<button class="ghost" style="margin:3px;padding:7px 10px" onclick="document.querySelectorAll('.reel .card')[${i}]?.scrollIntoView({behavior:'smooth'})">${esc(p[0].replace('Tacos de ','').replace('Tacos ','').replace('Agua de ',''))}</button>`).join("")}</div>
- <div class="reel">${PLATILLOS.filter(p=>p[3]===cat).map(p=>`
+ <div class="reel" onpointerdown="if((platoActual||'').trim()&&!platoBarCorrida){platoBarCorrida=true;document.getElementById('platoBar')?.classList.add('corrida');document.getElementById('platoActual')?.blur()}">${PLATILLOS.filter(p=>p[3]===cat).map(p=>`
   <section class="card"><img src="${IMGS[p[2]]}" alt="${esc(p[0])}"><div class="info">
    <h2>${esc(p[0])}</h2><div class="precio">${pesos(p[1])}${p[3]==="Tacos"?" <small>c/u</small>":""}</div><p>${esc(p[4])}</p>
    ${notasPlatoActual(p[0]).length?`<p>Nota para ${esc(platoActual||nombre||"mí")}: <b>${esc(notasPlatoActual(p[0]).join(" · "))}</b></p>`:""}
@@ -171,70 +184,12 @@ function vistaCliente(){
  if(reelNuevo&&scrollAntes)reelNuevo.scrollTop=scrollAntes;
 }
 function chg(n,d){let l=lineaActual(n,d>0);if(l){l.cantidad=Math.max(0,l.cantidad+d);if(!l.cantidad)lineas=lineas.filter(x=>x!==l)}vistaCliente();const w=$("welcome");if(w)w.remove()}
-function nuevoPlato(){modal(`<h2>🍽 Plato de otra persona</h2><p>Escribe su nombre y agrega sus tacos y su refresco o agua en su plato.</p>
- <input id="nuevoPlatoNom" placeholder="Ej. Rosy" style="font-size:21px">
- <button class="add big" onclick="const v=document.getElementById('nuevoPlatoNom').value.trim();if(!v)return aviso('Escribe el nombre');platoActual=v;this.closest('.modal').remove();vistaCliente();document.getElementById('welcome')?.remove();aviso('Plato de '+v)">Empezar su plato</button>`)}
-function notasRapidasDe(n){const p=PLATILLOS.find(x=>x[0]===n)||[];const cat=p[3]||"";
- if(cat==="Bebidas"){
-  if(n==="Jarritos")return["Tamarindo","Mandarina","Lima","Piña","Tutifruti","Manzana","Al tiempo","Frío"];
-  if(n==="Boing")return["Mango","Guayaba","Fresa","Al tiempo","Frío"];
-  if(n==="Agua mineral")return["Con hielo","Sin hielo","Con limón","Sin limón","Con sal y limón"];
-  if(n.startsWith("Agua de"))return["Con hielo","Sin hielo"];
-  return["Al tiempo","Fría","Con hielo","En vaso con hielo","Con limón"];
- }
- if(cat==="Tacos")return["Sin cebolla","Con todo","Sin cilantro","Bien dorada","Sin picante","Con queso","Salsa aparte","Con limón"];
- if(cat==="Antojitos")return["Sin cebolla","Sin crema","Sin queso","Salsa verde","Salsa roja","Sin picante","Bien dorados"];
- if(cat==="Platillos fuertes")return["Sin picante","Poco picante","Sin cebolla","Con todo","Extra tostadas","Bien caliente"];
- if(cat==="Postres")return["Para compartir","Con caramelo extra","Sin caramelo","Bien frío"];
- return["Sin picante","Sin cebolla","Con todo"];}
-function ejemploNotaDe(n){const p=PLATILLOS.find(x=>x[0]===n)||[];
- if(p[3]==="Bebidas")return n==="Jarritos"?"Ej. tamarindo, con hielo":n==="Boing"?"Ej. mango, bien frío":"Ej. sin hielo";
- if(p[3]==="Postres")return"Ej. para compartir";
- return"Ej. sin cebolla";}
-function notaRapida(c){const i=document.getElementById('notaTxt');if(!i)return;const v=i.value.trim();
- i.value=!v?c:(v.toLowerCase().includes(c.toLowerCase())?v:v+", "+c.toLowerCase());i.focus()}
-function notaPlatillo(n,desdeConfirm,id){guardarConfirm();let l=id?lineas.find(x=>x.id===id):lineaActual(n,true);if(!l)return;
- if(!l.cantidad)l.cantidad=1;
- modal(`<h2>Nota para ${esc(n)}</h2>
- <label>¿Para quién es?</label><input id="paraTxt" value="${esc(l.para||platoActual||nombre||"")}" placeholder="Ej. Abby">
- <label>Nota</label><input id="notaTxt" value="${esc(l.nota||"")}" placeholder="${ejemploNotaDe(n)}">
- <div class="row" style="flex-wrap:wrap;gap:8px;margin:10px 0">${notasRapidasDe(n).map(c=>`<button class="ghost" onclick="notaRapida('${c}')">${c}</button>`).join("")}</div>
- <button class="add big" onclick="guardarNotaLinea(${l.id},${desdeConfirm?"true":"false"})">Guardar nota</button>`)}
-function guardarNotaLinea(id,desdeConfirm){const l=lineas.find(x=>x.id===id);if(l){l.para=document.getElementById('paraTxt').value.trim();l.nota=document.getElementById('notaTxt').value.trim();platoActual=l.para||platoActual}
- document.querySelector('.modal')?.remove();if(desdeConfirm)confirmarPedido();else{vistaCliente();document.getElementById('welcome')?.remove()}}
-let confirmDatos={nom:"",notaG:"",pagador:""};
-function guardarConfirm(){confirmDatos={nom:$("nom")?.value||confirmDatos.nom||nombre,notaG:$("notaG")?.value||"",pagador:$("pagador")?.value||""}}
-function chgConfirm(id,d){guardarConfirm();const l=lineas.find(x=>x.id===id);if(l){l.cantidad=Math.max(0,l.cantidad+d);if(!l.cantidad)lineas=lineas.filter(x=>x!==l)}confirmarPedido()}
-function quitarConfirm(id){guardarConfirm();lineas=lineas.filter(x=>x.id!==id);confirmarPedido()}
-function cambiarPlatillo(id){guardarConfirm();const l=lineas.find(x=>x.id===id);if(!l)return;modal(`<h2>Cambiar ${esc(l.nombre)}</h2><p>Plato de ${esc(paraDe(l))}. Elige el platillo nuevo, su nota se queda.</p>
- ${PLATILLOS.filter(x=>x[0]!==l.nombre).map(x=>`<button class="ghost big" style="min-height:56px;font-size:19px;margin:5px 0;width:100%" onclick="reemplazarPlatillo(${id},'${esc(x[0])}')">${esc(x[0])} · ${pesos(x[1])}</button>`).join("")}
- <button class="dark big" onclick="confirmarPedido()">Regresar sin cambiar</button>`)}
-function reemplazarPlatillo(id,nuevo){const l=lineas.find(x=>x.id===id);if(l)l.nombre=nuevo;confirmarPedido()}
-function volverMenu(){guardarConfirm();document.querySelector(".modal")?.remove();vistaCliente();$("welcome")?.remove();aviso("Tus platos siguen guardados")}
-function confirmarPedido(){
- if(!cartItems().length)return modal(`<h2>Tu pedido está vacío</h2><p>Agrega un platillo primero.</p><button class="add big" onclick="volverMenu()">Volver al menú</button>`);
- modal(`<h2>Confirmar pedido · Mesa ${mesa}</h2>
- <p style="font-size:18px">Un plato por persona, con sus tacos y su bebida. Puedes cambiar cantidades, notas o quitar antes de mandarlo.</p>
- ${platos().map(g=>`<div style="border:3px solid #d9b96a;border-radius:16px;padding:12px;margin:12px 0;background:#fffaf0">
-  <p style="font-size:24px;margin:2px 0"><b>🍽 Plato de ${esc(g.para)}</b></p>
-  ${g.items.map(i=>`<div style="border-top:1px solid #e5d3a5;padding:8px 0">
-   <p style="font-size:20px;margin:2px 0"><b>${i.cantidad}× ${esc(i.nombre)}</b> · ${pesos(precioDe(i.nombre)*i.cantidad)}${i.nota?"<br>Nota: <b>Para "+esc(g.para)+" · "+esc(i.nota)+"</b>":""}</p>
-   <div class="row" style="align-items:center">
-    <button class="dark" style="min-width:52px;min-height:52px;font-size:24px" onclick="chgConfirm(${i.id},-1)">−</button>
-    <b style="font-size:22px;min-width:32px;text-align:center">${i.cantidad}</b>
-    <button class="add" style="min-width:52px;min-height:52px;font-size:24px" onclick="chgConfirm(${i.id},1)">+</button>
-    <button class="ghost grow" style="min-height:52px;font-size:17px" onclick="notaPlatillo('${esc(i.nombre)}',true,${i.id})">Nota</button>
-    <button class="ghost grow" style="min-height:52px;font-size:17px" onclick="cambiarPlatillo(${i.id})">Cambiar</button>
-    <button class="red" style="min-height:52px;font-size:17px" onclick="quitarConfirm(${i.id})">Quitar</button>
-   </div></div>`).join("")}
-  <p style="font-size:21px;margin:6px 0 0"><b>Subtotal plato de ${esc(g.para)}: ${pesos(g.subtotal)}</b></p></div>`).join("")}
- <p style="font-size:23px"><b>Total de la mesa ${pesos(cartTotal())}</b></p>
- <label>Tu nombre</label><input id="nom" value="${esc(confirmDatos.nom||nombre)}" placeholder="Nombre">
- <label>Nota general</label><input id="notaG" value="${esc(confirmDatos.notaG)}" placeholder="Opcional">
- <label>¿Quién paga todo esto?</label><input id="pagador" value="${esc(confirmDatos.pagador)}" placeholder="Si pagas tú, déjalo vacío">
- <button class="ghost big" style="min-height:60px;font-size:20px;margin:8px 0" onclick="volverMenu()">← Volver al menú sin perder los platos</button>
- <button class="add big" onclick="guardarConfirm();enviarPedido(this)">Confirmar y mandar a cocina</button>`);
-}
+function nuevoPlato(){const bar=document.getElementById('platoBar'),inp=document.getElementById('platoActual');
+ platoActual="";platoBarCorrida=false;
+ if(bar)bar.classList.remove('corrida');
+ if(inp){inp.value="";const chip=document.getElementById('platoChip');if(chip)chip.textContent='🍽 ';
+  setTimeout(()=>{vistaCliente();document.getElementById('welcome')?.remove();const i2=document.getElementById('platoActual');if(i2){i2.value="";i2.focus()}},520)}
+ else{vistaCliente();document.getElementById('welcome')?.remove()}}
 async function enviarPedido(btn){
  nombre=$("nom").value.trim(); if(!nombre)return aviso("Escribe tu nombre");
  localStorage.setItem("muestra_nombre",nombre); btn.disabled=true; btn.textContent="Enviando…";
