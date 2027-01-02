@@ -64,7 +64,7 @@ button:active{transform:scale(.98)}button:disabled{opacity:.55;transform:none}
 .btn-cuenta{width:100%;min-height:68px;font-size:22px;background:#201203;color:#ffd98a;margin:8px 0 18px}
 .toast{position:fixed;left:14px;right:14px;bottom:18px;z-index:90;background:#201203;color:#fff;padding:18px;border-radius:18px;font-size:20px;font-weight:800;box-shadow:0 12px 34px #0008;text-align:center}
 @media(min-width:800px){.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}}
-</style></head><body>
+*{user-select:none;-webkit-user-select:none}input,textarea,select{user-select:text;-webkit-user-select:text}</style></head><body>
 <div id="app"></div>
 <script>
 const EXEC="https://script.google.com/macros/s/AKfycbyM0uiihULJQtQ-ktxxMV6l05qexYtoR_yaqzzmwF9SuXmxeg-Ek-LwAk8SfMAmmD5J/exec";
@@ -131,13 +131,37 @@ function vistaCliente(){
 function chg(n,d){cart[n]=Math.max(0,(cart[n]||0)+d);vistaCliente();const w=$("welcome");if(w)w.remove()}
 function notaPlatillo(n){const d=modal(`<h2>Nota para ${esc(n)}</h2><p>Ejemplos: sin cebolla, con todo, sabor, término.</p>
  <input id="notaTxt" value="${esc(notas[n]||"")}" placeholder="Escribe tu nota"><button class="add big" onclick="notas['${esc(n)}']=document.getElementById('notaTxt').value.trim();this.closest('.modal').remove();vistaCliente();document.getElementById('welcome')?.remove()">Guardar nota</button>`)}
+let confirmDatos={nom:"",notaG:"",pagador:""};
+function guardarConfirm(){confirmDatos={nom:$("nom")?.value||confirmDatos.nom||nombre,notaG:$("notaG")?.value||"",pagador:$("pagador")?.value||""}}
+function chgConfirm(n,d){guardarConfirm();cart[n]=Math.max(0,(cart[n]||0)+d);if(!cart[n])delete notas[n];confirmarPedido()}
+function quitarConfirm(n){guardarConfirm();cart[n]=0;delete notas[n];confirmarPedido()}
+function cambiarPlatillo(viejo){guardarConfirm();modal(`<h2>Cambiar ${esc(viejo)}</h2><p>Elige el platillo nuevo. Tu carrito no se pierde.</p>
+ ${PLATILLOS.filter(x=>x[0]!==viejo).map(x=>`<button class="ghost big" style="min-height:56px;font-size:19px;margin:5px 0;width:100%" onclick="reemplazarPlatillo('${esc(viejo)}','${esc(x[0])}')">${esc(x[0])} · ${pesos(x[1])}</button>`).join("")}
+ <button class="dark big" onclick="confirmarPedido()">Regresar sin cambiar</button>`)}
+function reemplazarPlatillo(viejo,nuevo){const q=cart[viejo]||1;cart[viejo]=0;delete notas[viejo];cart[nuevo]=(cart[nuevo]||0)+q;confirmarPedido()}
+function volverMenu(){guardarConfirm();document.querySelector(".modal")?.remove();vistaCliente();$("welcome")?.remove();aviso("Tu carrito sigue guardado")}
 function confirmarPedido(){
- if(!cartItems().length)return modal("<h2>Tu pedido está vacío</h2><p>Agrega un platillo primero.</p>");
- modal(`<h2>Confirmar pedido · Mesa ${mesa}</h2>${cartItems().map(i=>`<p>${i.cantidad}× ${esc(i.nombre)} ${i.nota?"— "+esc(i.nota):""}</p>`).join("")}
- <p><b>Total ${pesos(cartTotal())}</b></p><label>Tu nombre</label><input id="nom" value="${esc(nombre)}" placeholder="Nombre">
- <label>Nota general</label><input id="notaG" placeholder="Opcional">
- <label>¿Quién paga tu pedido?</label><input id="pagador" placeholder="Si pagas tú, déjalo vacío">
- <button class="add big" onclick="enviarPedido(this)">Confirmar y mandar a cocina</button>`);
+ if(!cartItems().length)return modal(`<h2>Tu pedido está vacío</h2><p>Agrega un platillo primero.</p><button class="add big" onclick="volverMenu()">Volver al menú</button>`);
+ modal(`<h2>Confirmar pedido · Mesa ${mesa}</h2>
+ <p style="font-size:18px">Puedes cambiar cantidades, quitar o cambiar un platillo antes de mandarlo.</p>
+ ${cartItems().map(i=>{const precio=(PLATILLOS.find(x=>x[0]===i.nombre)||[])[1]||0;return `<div style="border:2px solid #ddd;border-radius:14px;padding:12px;margin:9px 0">
+  <p style="font-size:21px;margin:4px 0"><b>${esc(i.nombre)}</b> · ${pesos(precio)}${i.nota?"<br>Nota: "+esc(i.nota):""}</p>
+  <div class="row" style="align-items:center">
+   <button class="dark" style="min-width:56px;min-height:56px;font-size:26px" onclick="chgConfirm('${esc(i.nombre)}',-1)">−</button>
+   <b style="font-size:24px;min-width:36px;text-align:center">${i.cantidad}</b>
+   <button class="add" style="min-width:56px;min-height:56px;font-size:26px" onclick="chgConfirm('${esc(i.nombre)}',1)">+</button>
+   <b style="font-size:20px">${pesos(precio*i.cantidad)}</b>
+  </div>
+  <div class="row" style="margin-top:8px">
+   <button class="ghost grow" style="min-height:52px;font-size:18px" onclick="cambiarPlatillo('${esc(i.nombre)}')">Cambiar platillo</button>
+   <button class="red grow" style="min-height:52px;font-size:18px" onclick="quitarConfirm('${esc(i.nombre)}')">Quitar</button>
+  </div></div>`}).join("")}
+ <p style="font-size:22px"><b>Total ${pesos(cartTotal())}</b></p>
+ <label>Tu nombre</label><input id="nom" value="${esc(confirmDatos.nom||nombre)}" placeholder="Nombre">
+ <label>Nota general</label><input id="notaG" value="${esc(confirmDatos.notaG)}" placeholder="Opcional">
+ <label>¿Quién paga tu pedido?</label><input id="pagador" value="${esc(confirmDatos.pagador)}" placeholder="Si pagas tú, déjalo vacío">
+ <button class="ghost big" style="min-height:60px;font-size:20px;margin:8px 0" onclick="volverMenu()">← Volver al menú sin perder mi pedido</button>
+ <button class="add big" onclick="guardarConfirm();enviarPedido(this)">Confirmar y mandar a cocina</button>`);
 }
 async function enviarPedido(btn){
  nombre=$("nom").value.trim(); if(!nombre)return aviso("Escribe tu nombre");
@@ -333,7 +357,7 @@ function cajaUnir(){const g=grupoMesas();const total=pedidos.filter(p=>g.include
 function unir(m){let g=grupoMesas();if(g.includes(m))g=g.filter(x=>x!==m);else if(g.length<3)g.push(m);else{aviso("Máximo 3 mesas unidas");return}g.sort((a,b)=>a-b);localStorage.setItem("muestra_grupo",JSON.stringify(g));aviso(g.length>=2?"🔗 Mesas "+g.join(" + ")+" unidas":"Mesa "+m+" elegida");pintarPanel()}
 function separarMesas(){localStorage.removeItem("muestra_grupo");aviso("Mesas separadas. Los pedidos no se borran.");pintarPanel()}
 function guardarAsignacion(t,id){const a=asignacion();a[t]=Number(id);localStorage.setItem("muestra_asignacion",JSON.stringify(a));pintarPanel()}
-function pagadorDe(p){const t=String(p.nota||"")+" "+String(p.cambioSolicitado||"");const m=t.match(/PAGADOR:\s*([^·\]]+)/);return m?m[1].trim():String(p.nombre||"Sin nombre")}
+function pagadorDe(p){const m=String(p.nota||"").match(/PAGADOR:\s*([^·\]]+)/)||String(p.cambioSolicitado||"").match(/PAGADOR:\s*([^·\]]+)/);return m?m[1].trim():String(p.nombre||"Sin nombre")}
 function propinaTexto(p){const m=String(p.cambioSolicitado||"").match(/PROPINA:\s*\$?(\d+(?:\.\d+)?)/);return m?Number(m[1]):null}
 function gruposPagador(ps){
  const map=new Map();
