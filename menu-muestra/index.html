@@ -252,21 +252,24 @@ const BEBIDAS=["Agua de jamaica","Coca-Cola","Jarritos","Boing"];
 function partesPedido(p){const items=String(p.platillos||"").split(";").map(x=>x.trim()).filter(Boolean);return{bebidas:items.filter(i=>BEBIDAS.some(b=>i.includes(b))),comida:items.filter(i=>!BEBIDAS.some(b=>i.includes(b)))}}
 function bebidasListas(p){let local=false;try{local=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]").includes(p.folio)}catch(e){}return local||String(p.cambioSolicitado||"").includes("BEBIDAS ENTREGADAS")}
 async function entregarBebidas(folio,btn){if(!ocupado(btn,"Guardando…"))return;let a=[];try{a=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]")}catch(e){}a=[...new Set([...a,folio])];localStorage.setItem("muestra_bebidas",JSON.stringify(a));await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] BEBIDAS ENTREGADAS por "+miMesero.nombre});aviso("🥤 Bebidas entregadas");cargarPanel()}
+function cuentaPedida(p){return !!(p.cuentaPedida||String(p.cambioSolicitado||"").includes("CUENTA PEDIDA"))}
 function tarjetaPedido(p,acciones=true){
  const llamada=String(p.cambioSolicitado||"").includes("LLAMADA");
+ const porCobrar=esDueno&&p.estado==="Entregado"&&cuentaPedida(p);
  return `<div class="order ${p.estado==="Nuevo"?"nuevo":""}">
  <span class="badge">Mesa ${p.mesa}</span> <span class="badge">Te atiende ${meseroDeMesa(p.mesa).nombre}</span> <span class="badge">${esc(p.estado)}</span> <span class="badge">${espera(p)}</span>
  <h3 style="margin:8px 0">${esc(p.nombre)}</h3>${esMesero?(()=>{const pt=partesPedido(p);return `${pt.bebidas.length?`<div class="bebidas"><b>🥤 Bebidas primero</b><p style="margin:6px 0">${pt.bebidas.map(esc).join("<br>")}</p>${bebidasListas(p)?'<b>✓ Bebidas entregadas</b>':`<button class="btn-bebidas" onclick="entregarBebidas('${p.folio}',this)">🥤 Bebidas entregadas</button>`}</div>`:""}${pt.comida.length?`<div class="comida"><b>🍽 Comida</b><p style="margin:6px 0">${pt.comida.map(esc).join("<br>")}</p></div>`:""}`})():`<p>${esc(p.platillos)}</p>`}
  ${p.nota?`<p>Nota: ${esc(String(p.nota).replace("[MUESTRA]",""))}</p>`:""}
- ${p.cambioSolicitado&&!String(p.cambioSolicitado).includes("BEBIDAS ENTREGADAS")?`<p style="background:${llamada?"#ffe1a8":"#eef"};padding:10px;border-radius:10px"><b>${llamada?"🔔 ":"Cambio pedido: "}</b>${esc(String(p.cambioSolicitado).replace("[MUESTRA]",""))}</p>
+ ${porCobrar?`<p style="background:#ffe1a8;padding:12px;border-radius:10px;font-size:20px;font-weight:800">🧾 Cuenta pedida · Por cobrar</p>`:""}
+ ${p.cambioSolicitado&&!String(p.cambioSolicitado).includes("BEBIDAS ENTREGADAS")&&!String(p.cambioSolicitado).includes("CUENTA PEDIDA")?`<p style="background:${llamada?"#ffe1a8":"#eef"};padding:10px;border-radius:10px"><b>${llamada?"🔔 ":"Cambio pedido: "}</b>${esc(String(p.cambioSolicitado).replace("[MUESTRA]",""))}</p>
  <div class="row"><button class="green" onclick="responder('${p.folio}',true,this)">Aprobar / Atendido</button>
  <button class="ghost" onclick="responder('${p.folio}',false,this)">Rechazar</button></div>`:""}
- <p>Total ${pesos(p.total)}${p.propina?` · Propina ${pesos(p.propina)}`:""}${p.cuentaPedida?" · Cuenta pedida":""}</p>
+ <p>Total ${pesos(p.total)}${p.propina?` · Propina ${pesos(p.propina)}`:""}${cuentaPedida(p)?" · Cuenta pedida":""}</p>
  ${acciones?`<div class="row">
  ${!esMesero&&p.estado==="Nuevo"?`<button class="add grow" onclick="estado('${p.folio}','En cocina',this)">En cocina</button>`:""}
  ${!esMesero&&p.estado==="En cocina"?`<button class="green grow" onclick="estado('${p.folio}','Listo',this)">¡Listo!</button>`:""}
  ${p.estado==="Listo"?`<button class="green grow" onclick="estado('${p.folio}','Entregado',this)">${esMesero?"🍽 Comida entregada":"Entregado"}</button>`:""}
-  ${esDueno&&p.estado==="Entregado"?`<button class="dark grow" onclick="estado('${p.folio}','Cobrado',this)">Cobrado</button>`:""}
+  ${porCobrar?`<button class="dark grow" style="min-height:64px;font-size:22px" onclick="estado('${p.folio}','Cobrado',this)">🧾 Cobrar ${pesos(Number(p.total||0)+Number(p.propina||0))}</button>`:esDueno&&p.estado==="Entregado"?`<span style="align-self:center;font-weight:700;color:#555">Esperando que pidan la cuenta</span>`:""}
  ${esDueno?`<button class="ghost" onclick="confirmarPropio('¿Cancelar este pedido?',()=>estado('${p.folio}','Cancelado',this))">Cancelar</button>`:""}
  </div>`:""}</div>`;
 }
@@ -284,7 +287,7 @@ function pintarPanel(){
    c.innerHTML=(ocultos?`<p style="font-size:16px;color:#555">${ocultos} pedido(s) viejo(s) ya no se muestran aquí.</p>`:"")+mis.map(m=>{
     const ps=visibles.filter(p=>Number(p.mesa)===m).sort((a,b)=>(rank[a.estado]??9)-(rank[b.estado]??9)||fechaOk(b)-fechaOk(a));
     const entregados=ps.filter(p=>p.estado==="Entregado");
-    const cuenta=entregados.length&&!entregados.some(p=>p.cuentaPedida)?`<button class="btn-cuenta" onclick="pedirCuentaMesa(${m},this)">🧾 Pedir la cuenta · Mesa ${m}</button>`:(entregados.some(p=>p.cuentaPedida)?`<p style="font-size:20px;font-weight:800">🧾 Cuenta ya pedida</p>`:"");
+    const cuenta=entregados.length&&!entregados.some(cuentaPedida)?`<button class="btn-cuenta" onclick="pedirCuentaMesa(${m},this)">🧾 Pedir la cuenta · Mesa ${m}</button>`:(entregados.some(cuentaPedida)?`<p style="font-size:20px;font-weight:800">🧾 Cuenta ya pedida · El dueño cobra</p>`:"");
     return `<section class="mesero-sec" id="mesa-${m}"><h2>Mesa ${m}</h2>${ps.map(p=>tarjetaPedido(p)).join("")||"<p style='font-size:20px'>Libre. Sin pedidos.</p>"}${cuenta}</section>`}).join("");return}
  if(tab==="meseros"&&esDueno){
    c.innerHTML=`<h2>Meseros y sus mesas</h2>`+MESEROS.map(m=>`<div class="order"><h3 style="margin:4px 0">${m.nombre}</h3><p>Mesas: <b>${mesasDeMesero(m.id).join(", ")||"ninguna"}</b></p><a href="?mesero=${m.id}"><button class="dark">Abrir liga de ${m.nombre}</button></a></div>`).join("")+
@@ -294,7 +297,7 @@ function pintarPanel(){
    c.innerHTML=`<div class="grid">${activos.map(p=>tarjetaPedido(p)).join("")||"<p>Sin pedidos activos.</p>"}</div>
    <h2>Listos para llevar</h2>${pedidos.filter(p=>p.estado==="Listo").map(p=>tarjetaPedido(p)).join("")||"<p>Ninguno.</p>"}`;return}
  if(tab==="hoja"){
-   const fila=p=>`<tr><td>${esc(fechaOk(p).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}))}</td><td>${p.mesa}</td><td>${esc(p.nombre)}</td><td>${esc(p.platillos)}${p.nota?"<br>"+esc(String(p.nota).replace("[MUESTRA]","")):""}</td><td>${pesos(p.total)}</td><td>${pesos(p.propina)}</td><td>${p.cuentaPedida?"Cuenta pedida":""}</td><td>${esc(p.estado)}</td></tr>`;
+   const fila=p=>`<tr><td>${esc(fechaOk(p).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}))}</td><td>${p.mesa}</td><td>${esc(p.nombre)}</td><td>${esc(p.platillos)}${p.nota?"<br>"+esc(String(p.nota).replace("[MUESTRA]","")):""}</td><td>${pesos(p.total)}</td><td>${pesos(p.propina)}</td><td>${cuentaPedida(p)?"Cuenta pedida · Por cobrar":""}</td><td>${esc(p.estado)}</td></tr>`;
    const filaC=p=>`<tr><td>${esc(fechaOk(p).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}))}</td><td>${p.mesa}</td><td>${esc(p.nombre)}</td><td>${esc(p.platillos)}${p.nota?"<br>"+esc(String(p.nota).replace("[MUESTRA]","")):""}</td><td>${esc(p.estado)}</td><td>${espera(p)}</td></tr>`;
    c.innerHTML=`<h2>Hoja de registro</h2><h3>Pedidos</h3><div class="scrollx"><table><tr><th>Hora</th><th>Mesa</th><th>Cliente</th><th>Lo pedido</th><th>Total</th><th>Propina</th><th>Pago</th><th>Estado</th></tr>
    ${pedidos.map(fila).join("")||'<tr><td colspan="8">Ejemplo: 14:05 · Mesa 4 · Cliente · 1× Tacos al pastor · $95 · $10 · Con mesero · Nuevo</td></tr>'}</table></div>
