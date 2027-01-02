@@ -383,15 +383,19 @@ function imprimir80(titulo,cuerpo){
 function fechaHora(){return new Date().toLocaleString("es-MX",{day:"2-digit",month:"2-digit",year:"numeric",hour:"2-digit",minute:"2-digit"})}
 function imprimirComanda(folio){
  const p=pedidos.find(x=>x.folio===folio); if(!p)return aviso("Pedido no encontrado, recarga el panel");
+ const platos=platosDePedido(p);
  const pt=partesPedido(p);
+ const bebidasC=platos.length?platos.flatMap(g=>g.items.filter(esBebidaItem).map(i=>"Para "+g.para+": "+i)):pt.bebidas;
+ const comidaC=platos.length?platos.map(g=>({para:g.para,items:g.items.filter(i=>!esBebidaItem(i))})).filter(g=>g.items.length):null;
  const bloque=(t,items)=>items.length?`<div class="b grande">${t}</div>${items.map(i=>`<div class="grande">${esc(i)}</div>`).join("")}`:"";
+ const bloqueComida=comidaC?comidaC.map(g=>bloque("🍽 Plato de "+g.para,g.items)).join(""):bloque("🍽 Comida",pt.comida);
  imprimir80("Comanda cocina · Mesa "+p.mesa,`
   <h1>La Brasa de Oro</h1><h2>🍳 COMANDA COCINA</h2><div class="linea"></div>
   <div class="fila grande b"><span>Mesa ${p.mesa}</span><span>${esc(p.estado)}</span></div>
   <div>Cliente: <b>${esc(p.nombre)}</b></div><div>Mesero: ${esc(meseroDeMesa(p.mesa).nombre)}</div>
   <div>${fechaHora()}</div><div class="linea"></div>
-  ${bloque("🥤 Bebidas primero",pt.bebidas)}${bloque("🍽 Comida",pt.comida)}
-  ${p.nota?`<div class="linea"></div><div>Nota: ${esc(String(p.nota).replace("[MUESTRA]","").trim())}</div>`:""}
+  ${bloque("🥤 Bebidas primero",bebidasC)}${bloqueComida}
+  ${notaGeneral(p)?`<div class="linea"></div><div>Nota general: ${esc(notaGeneral(p))}</div>`:""}
   <div class="linea"></div><div class="c">Muestra · sin impresora conectada todavía</div>`);
 }
 function imprimirNota(foliosCsv,pagador,etiqueta){
@@ -548,17 +552,37 @@ async function cargarPanel(){
 }
 function fechaOk(p){const t=new Date(p.fecha);return isNaN(t)?t:new Date(t.getTime()+6*3600000)}
 function espera(p){const t=fechaOk(p);if(isNaN(t))return"";const m=Math.max(0,Math.round((Date.now()-t)/60000));return m+" min"}
-const BEBIDAS=["Agua de horchata","Agua de jamaica","Coca-Cola","Jarritos","Boing"];
+const BEBIDAS=["Agua de horchata","Agua de jamaica","Coca-Cola","Pepsi","Jarritos","Boing","Agua mineral"];
 function partesPedido(p){const items=String(p.platillos||"").split(";").map(x=>x.trim()).filter(Boolean);return{bebidas:items.filter(i=>BEBIDAS.some(b=>i.includes(b))),comida:items.filter(i=>!BEBIDAS.some(b=>i.includes(b)))}}
 function bebidasListas(p){let local=false;try{local=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]").includes(p.folio)}catch(e){}return local||String(p.cambioSolicitado||"").includes("BEBIDAS ENTREGADAS")}
 async function entregarBebidas(folio,btn){if(!ocupado(btn,"Guardando…"))return;let a=[];try{a=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]")}catch(e){}a=[...new Set([...a,folio])];localStorage.setItem("muestra_bebidas",JSON.stringify(a));await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] BEBIDAS ENTREGADAS por "+miMesero.nombre});aviso("🥤 Bebidas entregadas");cargarPanel()}
+function esBebidaItem(i){return BEBIDAS.some(b=>String(i).includes(b))}
+function splitTop(t){const out=[];let d=0,cur="";for(const ch of String(t)){if(ch==="(")d++;if(ch===")")d--;if(ch===","&&d===0){out.push(cur.trim());cur=""}else cur+=ch}if(cur.trim())out.push(cur.trim());return out}
+function platosDePedido(p){const m=String(p.nota||"").match(/PLATOS:\s*(.+)$/);if(!m)return[];
+ let t=m[1].replace(/\s*·\s*[^|·]*$/,""); // nota general tras ultimo subtotal, si la hay
+ // si no habia nota general, el replace pudo quitar tras · dentro? subtotal termina en $; restaurar guard:
+ if(!/\$\d+\s*$/.test(t)&&/\$\d+/.test(m[1]))t=m[1].slice(0,m[1].lastIndexOf("$")+String(m[1].slice(m[1].lastIndexOf("$"))).match(/^\$[\d,]+/)[0].length);
+ return t.split(" | ").map(seg=>{const mm=seg.match(/^Plato de ([^:]+):\s*(.+?)\s*=\s*(\$[\d,]+)$/);if(!mm)return null;
+  return{para:mm[1],items:splitTop(mm[2]),subtotal:mm[3]}}).filter(Boolean)}
+function notaGeneral(p){const m=String(p.nota||"").match(/PLATOS:.*\$\d+\s*·\s*(.+)$/);return m?m[1]:""}
+function detallePedidoHTML(p,conBotonBebidas){
+ const platos=platosDePedido(p);
+ if(!platos.length){const pt=partesPedido(p);
+  return `${pt.bebidas.length?`<div class="bebidas"><b>🥤 Bebidas primero</b><p style="margin:6px 0">${pt.bebidas.map(esc).join("<br>")}</p>${conBotonBebidas?(bebidasListas(p)?'<b>✓ Bebidas entregadas</b>':`<button class="btn-bebidas" onclick="entregarBebidas('${p.folio}',this)">🥤 Bebidas entregadas</button>`):""}</div>`:""}${pt.comida.length?`<div class="comida"><b>🍽 Comida</b><p style="margin:6px 0">${pt.comida.map(esc).join("<br>")}</p></div>`:""}`}
+ const bebidas=[],comidaPorPlato=[];
+ platos.forEach(g=>{const comida=[];
+  g.items.forEach(i=>{if(esBebidaItem(i))bebidas.push({para:g.para,item:i});else comida.push(i)});
+  if(comida.length)comidaPorPlato.push({para:g.para,items:comida,subtotal:g.subtotal})});
+ return `${bebidas.length?`<div class="bebidas"><b>🥤 Bebidas primero</b><p style="margin:6px 0;font-size:19px">${bebidas.map(b=>`<b>Para ${esc(b.para)}:</b> ${esc(b.item)}`).join("<br>")}</p>${conBotonBebidas?(bebidasListas(p)?'<b>✓ Bebidas entregadas</b>':`<button class="btn-bebidas" onclick="entregarBebidas('${p.folio}',this)">🥤 Bebidas entregadas</button>`):(bebidasListas(p)?'<b>✓ Bebidas entregadas</b>':"")}</div>`:""}
+ ${comidaPorPlato.map(g=>`<div class="comida"><b>🍽 Plato de ${esc(g.para)}</b><p style="margin:6px 0;font-size:19px">${g.items.map(esc).join("<br>")}</p></div>`).join("")}`;
+}
 function cuentaPedida(p){return !!(p.cuentaPedida||String(p.cambioSolicitado||"").includes("CUENTA PEDIDA"))}
 function tarjetaPedido(p,acciones=true){
  const llamada=String(p.cambioSolicitado||"").includes("LLAMADA");
  return `<div class="order ${p.estado==="Nuevo"?"nuevo":""}">
  <span class="badge">Mesa ${p.mesa}</span> <span class="badge">Te atiende ${meseroDeMesa(p.mesa).nombre}</span> <span class="badge">${esc(p.estado)}</span> <span class="badge">${espera(p)}</span>
- <h3 style="margin:8px 0">${esc(p.nombre)}</h3>${esMesero?(()=>{const pt=partesPedido(p);return `${pt.bebidas.length?`<div class="bebidas"><b>🥤 Bebidas primero</b><p style="margin:6px 0">${pt.bebidas.map(esc).join("<br>")}</p>${bebidasListas(p)?'<b>✓ Bebidas entregadas</b>':`<button class="btn-bebidas" onclick="entregarBebidas('${p.folio}',this)">🥤 Bebidas entregadas</button>`}</div>`:""}${pt.comida.length?`<div class="comida"><b>🍽 Comida</b><p style="margin:6px 0">${pt.comida.map(esc).join("<br>")}</p></div>`:""}`})():`<p>${esc(p.platillos)}</p>`}
- ${p.nota?`<p>Nota: ${esc(String(p.nota).replace("[MUESTRA]",""))}</p>`:""}
+ <h3 style="margin:8px 0">${esc(p.nombre)}</h3>${detallePedidoHTML(p,esMesero)}
+ ${notaGeneral(p)?`<p>Nota general: <b>${esc(notaGeneral(p))}</b></p>`:""}
  ${p.cambioSolicitado&&!String(p.cambioSolicitado).includes("BEBIDAS ENTREGADAS")&&!String(p.cambioSolicitado).includes("CUENTA PEDIDA")?`<p style="background:${llamada?"#ffe1a8":"#eef"};padding:10px;border-radius:10px"><b>${llamada?"🔔 ":"Cambio pedido: "}</b>${esc(String(p.cambioSolicitado).replace("[MUESTRA]",""))}</p>
  <div class="row"><button class="green" onclick="responder('${p.folio}',true,this)">Aprobar / Atendido</button>
  <button class="ghost" onclick="responder('${p.folio}',false,this)">Rechazar</button></div>`:""}
