@@ -313,9 +313,11 @@ async function cambiarCancelar(){
  <input id="txtCambio" placeholder="Ej. mejor sin cebolla">
  <button class="add big" onclick="solicitarCambio('${folio}')">Pedir el cambio</button>`);
 }
-async function cancelarMio(folio){await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CANCELAR pedido del cliente"});
+async function cancelarMio(folio){let r;try{r=await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CANCELAR pedido del cliente"})}catch(e){r={ok:false}}
+ if(r&&r.ok===false)return modal("<h2>Tu pedido aún está nuevo</h2><p>Cocina todavía no lo toma. Dile al mesero o al dueño y lo cancelan directo en su panel antes de prepararlo.</p>");
  modal("<h2>Cancelación pedida</h2><p>Cocina/dueño la confirma en su panel.</p>")}
-async function solicitarCambio(folio){await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] "+$("txtCambio").value});
+async function solicitarCambio(folio){let r;try{r=await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] "+$("txtCambio").value})}catch(e){r={ok:false}}
+ if(r&&r.ok===false)return modal("<h2>Tu pedido aún está nuevo</h2><p>Dile el cambio al mesero antes de que cocina lo tome.</p>");
  modal("<h2>Cambio pedido</h2><p>Cocina/dueño lo aprueba o rechaza.</p>")}
 function llamarMesero(){
  modal(`<h2>Llamar a ${meseroDeMesa(mesa).nombre} · Mesa ${mesa}</h2>
@@ -323,8 +325,9 @@ function llamarMesero(){
 }
 async function avisarMesero(motivo){
  const folios=JSON.parse(localStorage.getItem("muestra_folios")||"[]"); const folio=folios[folios.length-1];
- if(folio){await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] LLAMADA AL MESERO ("+meseroDeMesa(mesa).nombre+"): "+motivo});
-  modal("<h2>¡Ya avisamos!</h2><p>El mesero va para tu mesa.</p>")}
+ if(folio){let r;try{r=await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] LLAMADA AL MESERO ("+meseroDeMesa(mesa).nombre+"): "+motivo})}catch(e){r={ok:false}}
+  if(r&&r.ok===false)modal("<h2>Tu pedido está entrando</h2><p>"+esc(meseroDeMesa(mesa).nombre)+" ya ve tu pedido nuevo en su panel. En cuanto cocina lo tome, la llamada queda registrada aquí.</p>");
+  else modal("<h2>¡Ya avisamos!</h2><p>El mesero va para tu mesa.</p>")}
  else modal("<h2>Primero manda tu pedido</h2><p>La llamada al mesero se avisa junto con tu pedido. Si aún no pides, levanta la mano y te atendemos.</p>");
 }
 async function pedirCuenta(){
@@ -359,7 +362,7 @@ async function confirmarCuenta(consumoMesa){
  const folios=JSON.parse(localStorage.getItem("muestra_folios")||"[]"); const folio=folios[folios.length-1];
  if(!folio)return aviso("Primero manda tu pedido; la cuenta se avisa con tu pedido");
  let rc;try{rc=await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CUENTA PEDIDA · PAGADOR: "+pagador+" · CUBRE: "+cubre.map(x=>x.value).join(", ")+" · PROPINA: $"+propina+" · PAGARA CON: "+pago.value+(factura?" · FACTURA: "+factura:"")})}catch(e){rc={ok:false}}
- if(rc&&rc.ok===false)return aviso("No se pudo avisar la cuenta, inténtalo otra vez");
+ if(rc&&rc.ok===false)return aviso("Tu pedido aún no se entrega: pide la cuenta al mesero o espera a que te lo lleven");
  const total=consumo+propina;
  if(pago.value==="Tarjeta en mesa"){
    modal(`<h2>Tarjeta en mesa</h2><p>El mesero te lleva la terminal a tu mesa.</p><p>Total a pagar: <b>${pesos(total)}</b></p>
@@ -406,7 +409,8 @@ async function enviarFacturaCliente(btn){
  const folios=JSON.parse(localStorage.getItem("muestra_folios")||"[]"); const folio=folios[folios.length-1];
  let base="[MUESTRA]";
  try{const r=await post({accion:"miPedido",folio});const c=(r.pedido||r).cambioSolicitado;if(c)base=String(c).replace(/\s*· FACTURA:.*$/,"")}catch(e){}
- await post({accion:"solicitudCambio",folio,texto:base+" · FACTURA: "+factura});
+ let rf;try{rf=await post({accion:"solicitudCambio",folio,texto:base+" · FACTURA: "+factura})}catch(e){rf={ok:false}}
+ if(rf&&rf.ok===false){btn.disabled=false;btn.textContent="Solicitar factura";return aviso("Espera a que cocina tome tu pedido y vuelve a solicitarla")}
  modal(`<h2>🧾 Factura solicitada</h2><p>Ya avisamos al dueño con tus datos de facturación.</p><p style="color:#555">En la muestra no se timbra ninguna factura real.</p><button class="add big" onclick="this.closest('.modal').remove()">¡Entendido!</button>`);
 }
 function facturaDe(ps){for(const p of ps){const m=String(p.cambioSolicitado||"").match(/FACTURA:\s*(.+)$/);if(m)return m[1].trim()}return ""}
@@ -487,7 +491,8 @@ async function enviarFacturaDueno(btn){
  const conCuenta=ps.find(p=>String(p.cambioSolicitado||"").includes("CUENTA PEDIDA"))||ps[0];
  if(!conCuenta){aviso("Cuenta no encontrada, recarga el panel");return}
  const base=String(conCuenta.cambioSolicitado||"[MUESTRA]").replace(/\s*· FACTURA:.*$/,"");
- await post({accion:"solicitudCambio",folio:conCuenta.folio,texto:base+" · FACTURA: "+factura});
+ let rf;try{rf=await post({accion:"solicitudCambio",folio:conCuenta.folio,texto:base+" · FACTURA: "+factura})}catch(e){rf={ok:false}}
+ if(rf&&rf.ok===false){btn.disabled=false;btn.textContent="Marcar factura solicitada";return aviso("No se pudo marcar, inténtalo otra vez")}
  document.querySelector(".modal")?.remove();
  aviso("🧾 Factura solicitada · Paga "+window._facturaPagador); cargarPanel();
 }
@@ -600,7 +605,7 @@ function espera(p){const t=fechaOk(p);if(isNaN(t))return"";const m=Math.max(0,Ma
 const BEBIDAS=["Agua de horchata","Agua de jamaica","Coca-Cola","Pepsi","Jarritos","Boing","Agua mineral"];
 function partesPedido(p){const items=String(p.platillos||"").split(";").map(x=>x.trim()).filter(Boolean);return{bebidas:items.filter(i=>BEBIDAS.some(b=>i.includes(b))),comida:items.filter(i=>!BEBIDAS.some(b=>i.includes(b)))}}
 function bebidasListas(p){let local=false;try{local=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]").includes(p.folio)}catch(e){}return local||String(p.cambioSolicitado||"").includes("BEBIDAS ENTREGADAS")}
-async function entregarBebidas(folio,btn){if(!ocupado(btn,"Guardando…"))return;let a=[];try{a=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]")}catch(e){}a=[...new Set([...a,folio])];localStorage.setItem("muestra_bebidas",JSON.stringify(a));const prev=String((pedidos.find(p=>p.folio===folio)||{}).cambioSolicitado||"");const texto=prev&&!prev.includes("BEBIDAS ENTREGADAS")?prev+" · BEBIDAS ENTREGADAS por "+miMesero.nombre:"[MUESTRA] BEBIDAS ENTREGADAS por "+miMesero.nombre;try{await post({accion:"solicitudCambio",folio,texto})}catch(e){}aviso("🥤 Bebidas entregadas");cargarPanel()}
+async function entregarBebidas(folio,btn){if(!ocupado(btn,"Guardando…"))return;let a=[];try{a=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]")}catch(e){}a=[...new Set([...a,folio])];localStorage.setItem("muestra_bebidas",JSON.stringify(a));const ped=pedidos.find(p=>p.folio===folio)||{};const prev=String(ped.cambioSolicitado||"");const texto=prev&&!prev.includes("BEBIDAS ENTREGADAS")?prev+" · BEBIDAS ENTREGADAS por "+miMesero.nombre:"[MUESTRA] BEBIDAS ENTREGADAS por "+miMesero.nombre;try{if(ped.estado==="Nuevo"&&clave)await post({accion:"estado",token:clave,folio,estado:"En cocina"});await post({accion:"solicitudCambio",folio,texto})}catch(e){}aviso("🥤 Bebidas entregadas");cargarPanel()}
 function esBebidaItem(i){return BEBIDAS.some(b=>String(i).includes(b))}
 function splitTop(t){const out=[];let d=0,cur="";for(const ch of String(t)){if(ch==="(")d++;if(ch===")")d--;if(ch===","&&d===0){out.push(cur.trim());cur=""}else cur+=ch}if(cur.trim())out.push(cur.trim());return out}
 function platosDePedido(p){const m=String(p.nota||"").match(/PLATOS:\s*(.+)$/);if(!m)return[];
