@@ -305,16 +305,21 @@ function pintarPanel(){
  if(tab==="mas"){
    c.innerHTML=`<div class="order"><h3>Platillos agotados</h3><p>Marca lo que se acabó en este teléfono de dueño para enseñarlo en la demostración.</p>
    ${PLATILLOS.map(p=>`<label style="display:block;padding:6px"><input type="checkbox" style="width:auto" onchange="agotado('${esc(p[0])}',this.checked)" ${JSON.parse(localStorage.getItem("muestra_agotados")||"[]").includes(p[0])?"checked":""}> ${esc(p[0])} agotado</label>`).join("")}</div>
-   <div class="order"><h3>Unir mesas</h3><p>Para grupo grande: une 2 o 3 mesas y se cobra una sola cuenta. En la muestra se anota aquí; al instalarse queda en el sistema del restaurante.</p>
-   <div class="row">${Array.from({length:TOTAL_MESAS},(_,i)=>i+1).map(m=>`<button class="ghost" onclick="unir(${m})">Mesa ${m}</button>`).join("")}</div>
-   <p id="grupo">${esc(localStorage.getItem("muestra_grupo")||"Sin grupo")}</p>
-   <button class="dark" onclick="localStorage.removeItem('muestra_grupo');pintarPanel()">Separar mesas</button></div>`;return}
+   ${cajaUnir()}`;return}
  const mesas=Array.from({length:TOTAL_MESAS},(_,i)=>i+1);
- c.innerHTML=mesas.map(m=>{const ps=pedidos.filter(p=>Number(p.mesa)===m&&!["Cancelado","Cobrado"].includes(p.estado));
-  return `<h2>Mesa ${m} · ${meseroDeMesa(m).nombre} · ${pesos(ps.reduce((s,p)=>s+Number(p.total||0),0))}</h2>${ps.map(p=>tarjetaPedido(p)).join("")||"<p>Sin pedidos.</p>"}`}).join("");
+ c.innerHTML=cajaUnir()+mesas.map(m=>{const ps=pedidos.filter(p=>Number(p.mesa)===m&&!["Cancelado","Cobrado"].includes(p.estado));
+  return `<h2>Mesa ${m}${grupoMesas().includes(m)?" · 🔗 UNIDA":""} · ${meseroDeMesa(m).nombre} · ${pesos(ps.reduce((s,p)=>s+Number(p.total||0),0))}</h2>${ps.map(p=>tarjetaPedido(p)).join("")||"<p>Sin pedidos.</p>"}`}).join("");
 }
 function agotado(n,on){let a=JSON.parse(localStorage.getItem("muestra_agotados")||"[]");a=on?[...new Set([...a,n])]:a.filter(x=>x!==n);localStorage.setItem("muestra_agotados",JSON.stringify(a))}
-function unir(m){let g=JSON.parse(localStorage.getItem("muestra_grupo")||"[]");if(!Array.isArray(g))g=[];if(!g.includes(m)&&g.length<3)g.push(m);localStorage.setItem("muestra_grupo",JSON.stringify(g));$("grupo").textContent="Grupo: Mesas "+g.join(" y ")}
+function grupoMesas(){try{let g=JSON.parse(localStorage.getItem("muestra_grupo")||"[]");return Array.isArray(g)?g.map(Number).filter(m=>m>=1&&m<=TOTAL_MESAS):[]}catch(e){return[]}}
+function cajaUnir(){const g=grupoMesas();const total=pedidos.filter(p=>g.includes(Number(p.mesa))&&!["Cancelado","Cobrado"].includes(p.estado)).reduce((s,p)=>s+Number(p.total||0),0);
+ return `<div class="order" style="border:3px solid #111"><h2 style="margin:4px 0">🔗 Unir mesas</h2>
+ <p style="font-size:18px;margin:6px 0">Toca 2 o 3 mesas para unirlas en una sola cuenta. Toca otra vez una mesa para quitarla.</p>
+ <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px">${Array.from({length:TOTAL_MESAS},(_,i)=>i+1).map(m=>`<button onclick="unir(${m})" style="min-height:56px;font-size:18px;font-weight:800;border-radius:12px;border:2px solid #111;background:${g.includes(m)?"#111":"#fff"};color:${g.includes(m)?"#fff":"#111"}">${g.includes(m)?"✓ ":""}Mesa ${m}</button>`).join("")}</div>
+ <p style="font-size:20px;font-weight:800;margin:10px 0">${g.length>=2?`✅ Mesas ${g.join(" + ")} unidas · Cuenta del grupo: ${pesos(total)}`:g.length===1?`Mesa ${g[0]} elegida. Toca otra mesa para unirla.`:"Sin mesas unidas"}</p>
+ ${g.length?`<button class="dark" style="min-height:56px;font-size:18px;width:100%" onclick="separarMesas()">Separar mesas</button>`:""}</div>`}
+function unir(m){let g=grupoMesas();if(g.includes(m))g=g.filter(x=>x!==m);else if(g.length<3)g.push(m);else{aviso("Máximo 3 mesas unidas");return}g.sort((a,b)=>a-b);localStorage.setItem("muestra_grupo",JSON.stringify(g));aviso(g.length>=2?"🔗 Mesas "+g.join(" + ")+" unidas":"Mesa "+m+" elegida");pintarPanel()}
+function separarMesas(){localStorage.removeItem("muestra_grupo");aviso("Mesas separadas. Los pedidos no se borran.");pintarPanel()}
 function guardarAsignacion(t,id){const a=asignacion();a[t]=Number(id);localStorage.setItem("muestra_asignacion",JSON.stringify(a));pintarPanel()}
 async function pedirCuentaMesa(m,btn){if(!ocupado(btn,"Pidiendo cuenta…"))return;const p=pedidos.find(x=>Number(x.mesa)===m&&x.estado==="Entregado");if(!p){aviso("Todavía no hay nada entregado en esta mesa");btn.disabled=false;btn.textContent="🧾 Pedir la cuenta · Mesa "+m;return}await post({accion:"solicitudCambio",folio:p.folio,texto:"[MUESTRA] CUENTA PEDIDA por "+miMesero.nombre});aviso("Cuenta pedida. El dueño la cobra.");cargarPanel()}
 async function estado(folio,nuevo,btn){if(btn&&!ocupado(btn,"Guardando…"))return;const r=await post({accion:"estado",token:clave,folio,estado:nuevo});aviso(r&&r.ok===false?"No se pudo guardar, inténtalo otra vez":"✓ "+nuevo);cargarPanel()}
