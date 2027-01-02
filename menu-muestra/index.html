@@ -138,7 +138,9 @@ const esTicket=P.has("ticket")&&P.get("factura")!=="1", esFactura=P.get("factura
 const miMesero=MESEROS.find(m=>m.id===meseroId);
 const $=id=>document.getElementById(id), esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const pesos=n=>"$"+Number(n||0).toLocaleString("es-MX");
-async function post(body){const r=await fetch(EXEC,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});return r.json()}
+const q=s=>esc(String(s??"").replace(/\\/g,"\\\\").replace(/'/g,"\\'"));
+const limpioNombre=s=>String(s??"").replace(/[:|·=]/g," ").replace(/\s+/g," ").trim();
+async function post(body){const r=await fetch(EXEC,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(body)});const t=await r.text();try{return JSON.parse(t)}catch(e){return{ok:false,error:"No se pudo conectar con cocina, inténtalo otra vez"}}}
 function modal(html){const d=document.createElement("div");d.className="modal";d.innerHTML=`<div class="sheet">${html}</div>`;d.onclick=e=>{if(e.target===d)d.remove()};document.body.appendChild(d);return d}
 function aviso(msg){document.querySelector(".toast")?.remove();const d=document.createElement("div");d.className="toast";d.textContent=msg;document.body.appendChild(d);setTimeout(()=>d.remove(),3200)}
 function confirmarPropio(msg,cb){const d=modal(`<h2>${msg}</h2><button class="red big" id="confSi">Sí, hacerlo</button><button class="ghost big" style="margin-top:10px" onclick="this.closest('.modal').remove()">No, regresar</button>`);d.querySelector("#confSi").onclick=()=>{d.remove();cb()}}
@@ -188,7 +190,7 @@ function verLista(){const items=PLATILLOS.filter(p=>p[3]===cat);
  const d=modal(`<h2>${cat} (${items.length})</h2><p>Toca uno para ver su foto.</p><div class="lista-grid">${items.map((p,i)=>`<button onclick="irAPlatillo(${i})">${esc(p[0].replace(/^Tacos (de |al )?/,''))} · ${pesos(p[1])}</button>`).join("")}</div>`);
 }
 function irAPlatillo(i){document.querySelector(".modal")?.remove();const c=document.querySelectorAll(".reel .card")[i];if(c)c.scrollIntoView({behavior:"smooth"})}
-function chg(n,d){let l=lineaActual(n,d>0);if(l){l.cantidad=Math.max(0,l.cantidad+d);if(!l.cantidad)lineas=lineas.filter(x=>x!==l)}vistaCliente();const w=$("welcome");if(w)w.remove()}
+function chg(n,d){if(d>0&&!(platoActual||nombre||'').trim()){aviso('Escribe el nombre del plato arriba');document.getElementById('platoBar')?.classList.remove('corrida');platoBarCorrida=false;setTimeout(()=>document.getElementById('platoActual')?.focus(),60);return}let l=lineaActual(n,d>0);if(l){l.cantidad=Math.max(0,l.cantidad+d);if(!l.cantidad)lineas=lineas.filter(x=>x!==l)}vistaCliente();const w=$("welcome");if(w)w.remove()}
 function nuevoPlato(){const bar=document.getElementById('platoBar'),inp=document.getElementById('platoActual');
  platoActual="";platoBarCorrida=false;
  if(bar)bar.classList.remove('corrida');
@@ -224,9 +226,8 @@ function guardarNotaPlatillo(n){const para=($("notaPara")?.value||"").trim(),not
  if(!para)return aviso("Escribe para quién es");
  if(!nota)return aviso("Escribe la nota o toca una opción");
  platoActual=para;
- let l=lineas.find(x=>x.nombre===n&&paraDe(x)===para&&x.nota===nota&&x.cantidad>0);
- if(!l){l=lineas.find(x=>x.nombre===n&&paraDe(x)===para&&!x.nota&&x.cantidad>0);
-  if(l)l.nota=nota;else lineas.push({id:seqLinea++,nombre:n,cantidad:1,nota,para})}
+ let l=lineas.find(x=>x.nombre===n&&paraDe(x)===para&&x.cantidad>0);
+ if(l)l.nota=nota;else lineas.push({id:seqLinea++,nombre:n,cantidad:1,nota,para})
  document.querySelector(".modal")?.remove();vistaCliente();$("welcome")?.remove();aviso("Nota guardada para "+para)}
 function guardarCamposConfirm(){if(!$("nom"))return;
  window._confirm={nom:$("nom").value,pagador:$("pagador")?.value||"",notaG:$("notaG")?.value||"",ids:cartItems().map(l=>l.id)}}
@@ -272,15 +273,15 @@ function reemplazarPlatillo(id,n){const l=lineas.find(x=>x.id===id);if(!l)return
  if(otra){otra.cantidad+=l.cantidad;lineas=lineas.filter(x=>x!==l)}
  vistaCliente();$("welcome")?.remove();confirmarPedido()}
 async function enviarPedido(btn){
- nombre=$("nom").value.trim(); if(!nombre)return aviso("Escribe tu nombre");
+ nombre=limpioNombre($("nom").value); if(!nombre)return aviso("Escribe tu nombre");
  localStorage.setItem("muestra_nombre",nombre); btn.disabled=true; btn.textContent="Enviando…";
- const pagador=($("pagador")?.value||"").trim()||nombre;
+ const pagador=limpioNombre($("pagador")?.value||"")||nombre;
  const detallePlatos=platos().map(g=>"Plato de "+g.para+": "+g.items.map(i=>i.cantidad+"× "+i.nombre+(i.nota?" ("+i.nota+")":"")).join(", ")+" = "+pesos(g.subtotal)).join(" | ");
- const nota="[MUESTRA] Mesero: "+meseroDeMesa(mesa).nombre+" · PAGADOR: "+pagador+" · PLATOS: "+detallePlatos+($("notaG").value?" · "+$("notaG").value:"");
+ const nota="[MUESTRA] Mesero: "+meseroDeMesa(mesa).nombre+" · PAGADOR: "+pagador+" · PLATOS: "+detallePlatos+($("notaG").value?" · "+$("notaG").value.replace(/·/g,"-"):"");
  const agrupados={};cartItems().forEach(i=>agrupados[i.nombre]=(agrupados[i.nombre]||0)+i.cantidad);
- const r=await post({accion:"pedir",mesa,nombre,platillos:Object.entries(agrupados).map(([nombre,cantidad])=>({nombre,cantidad})),nota,
-  intentoId:"MUESTRA-"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,8).toUpperCase()});
- if(!r.ok){btn.disabled=false;return aviso(r.error||"No se pudo enviar")}
+ let r;try{r=await post({accion:"pedir",mesa,nombre,platillos:Object.entries(agrupados).map(([nombre,cantidad])=>({nombre,cantidad})),nota,
+  intentoId:"MUESTRA-"+Date.now().toString(36).toUpperCase()+"-"+Math.random().toString(36).slice(2,8).toUpperCase()})}catch(e){r={ok:false,error:"No se pudo enviar, revisa tu internet"}}
+ if(!r.ok){btn.disabled=false;btn.textContent="Mandar a cocina";return aviso(r.error||"No se pudo enviar")}
  const folios=JSON.parse(localStorage.getItem("muestra_folios")||"[]"); folios.push(r.folio);
  localStorage.setItem("muestra_folios",JSON.stringify(folios)); lineas=[];
  document.querySelector(".modal")?.remove(); vistaCliente(); $("welcome")?.remove();
@@ -295,7 +296,8 @@ async function vigilarListo(folio){
    if(e==="Entregado"||e==="Cancelado"||e==="Cobrado")return}catch(e){}}
 }
 async function miConsumo(){
- const r=await post({accion:"cuenta",mesa});
+ let r;try{r=await post({accion:"cuenta",mesa})}catch(e){return aviso("No se pudo conectar, inténtalo otra vez")}
+ if(r.ok===false)return aviso(r.error||"No se pudo cargar tu consumo");
  modal(`<h2>Mi consumo · Mesa ${mesa}</h2>${(r.detalle||[]).map(d=>`<p>${esc(d.nombre)}: <b>${pesos(d.total)}</b></p>`).join("")||"<p>Sin consumo todavía.</p>"}
  <p>Consumo total: <b>${pesos(r.consumo)}</b>${r.propina?`<br>Propina elegida: ${pesos(r.propina)}`:""}</p>
  <button class="ghost big" onclick="cambiarCancelar()">Cambiar o cancelar mi último pedido</button>`);
@@ -326,13 +328,16 @@ async function avisarMesero(motivo){
  else modal("<h2>Primero manda tu pedido</h2><p>La llamada al mesero se avisa junto con tu pedido. Si aún no pides, levanta la mano y te atendemos.</p>");
 }
 async function pedirCuenta(){
- const r=await post({accion:"cuenta",mesa}); const consumo=Number(r.consumo||0); window._detalleCuenta=r.detalle||[];
+ let r;try{r=await post({accion:"cuenta",mesa})}catch(e){return aviso("No se pudo conectar, inténtalo otra vez")}
+ if(r.ok===false)return aviso(r.error||"No se pudo cargar la cuenta");
+ const consumo=Number(r.consumo||0); window._detalleCuenta=r.detalle||[];
+ if(!consumo)return aviso("Todavía no hay consumo en esta mesa");
  modal(`<h2>Pedir la cuenta · Mesa ${mesa}</h2><p>Consumo: <b>${pesos(consumo)}</b></p>
  <label>¿Quién paga?</label><input id="pagadorCuenta" value="${esc(nombre)}" placeholder="Nombre de quien paga">
  <p><b>¿Qué cuentas pagas?</b> Marca solo las personas que pagas tú:</p>
  ${(r.detalle||[]).map(d=>`<label style="display:block;padding:10px;border:2px solid #ddd;border-radius:12px;margin:7px 0;font-size:18px"><input type="checkbox" name="cubre" value="${esc(d.nombre)}" data-total="${Number(d.total||0)}" ${d.nombre===nombre?"checked":""} style="width:auto;transform:scale(1.4);margin-right:8px"> ${esc(d.nombre)} · ${pesos(d.total)}</label>`).join("")}
  <p>Elige tu propina (nada viene preseleccionado):</p>
- ${[0,10,15].map(p=>`<label style="display:block;padding:8px"><input type="radio" name="prop" value="${p}" style="width:auto"> ${p===0?"Sin propina":p+"% ("+pesos(Math.round(consumo*p/100))+")"}</label>`).join("")}
+ ${[0,10,15].map(p=>`<label style="display:block;padding:8px"><input type="radio" name="prop" value="${p}" style="width:auto"> ${p===0?"Sin propina":p+"% de lo que pagas"}</label>`).join("")}
  <label style="display:block;padding:8px"><input type="radio" name="prop" value="otra" style="width:auto"> Otra cantidad</label>
  <input id="propOtra" type="number" min="0" placeholder="Cantidad de propina">
  <p style="font-size:19px;font-weight:800">¿Cómo vas a pagar?</p>
@@ -344,7 +349,7 @@ async function pedirCuenta(){
 async function confirmarCuenta(consumoMesa){
  const sel=document.querySelector('input[name=prop]:checked'), pago=document.querySelector('input[name=pago]:checked');
  const cubre=[...document.querySelectorAll('input[name=cubre]:checked')];
- const pagador=($("pagadorCuenta")?.value||"").trim()||nombre;
+ const pagador=limpioNombre($("pagadorCuenta")?.value||"")||nombre;
  if(!cubre.length)return aviso("Marca qué cuentas pagas");
  const consumo=cubre.reduce((s,x)=>s+Number(x.dataset.total||0),0);
  if(!sel)return aviso("Elige tu propina, aunque sea sin propina");
@@ -352,7 +357,9 @@ async function confirmarCuenta(consumoMesa){
  let propina=sel.value==="otra"?Number($("propOtra").value||0):Math.round(consumo*Number(sel.value)/100);
  const factura=leerFactura(); if(factura===false)return;
  const folios=JSON.parse(localStorage.getItem("muestra_folios")||"[]"); const folio=folios[folios.length-1];
- if(folio)await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CUENTA PEDIDA · PAGADOR: "+pagador+" · CUBRE: "+cubre.map(x=>x.value).join(", ")+" · PROPINA: $"+propina+" · PAGARA CON: "+pago.value+(factura?" · FACTURA: "+factura:"")});
+ if(!folio)return aviso("Primero manda tu pedido; la cuenta se avisa con tu pedido");
+ let rc;try{rc=await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CUENTA PEDIDA · PAGADOR: "+pagador+" · CUBRE: "+cubre.map(x=>x.value).join(", ")+" · PROPINA: $"+propina+" · PAGARA CON: "+pago.value+(factura?" · FACTURA: "+factura:"")})}catch(e){rc={ok:false}}
+ if(rc&&rc.ok===false)return aviso("No se pudo avisar la cuenta, inténtalo otra vez");
  const total=consumo+propina;
  if(pago.value==="Tarjeta en mesa"){
    modal(`<h2>Tarjeta en mesa</h2><p>El mesero te lleva la terminal a tu mesa.</p><p>Total a pagar: <b>${pesos(total)}</b></p>
@@ -439,8 +446,9 @@ function imprimirNota(foliosCsv,pagador,etiqueta){
  const folios=foliosCsv.split(",");
  const ps=pedidos.filter(p=>folios.includes(p.folio));
  if(!ps.length)return aviso("Cuenta no encontrada, recarga el panel");
- const grupos=gruposPagador(ps); const g=grupos.find(x=>x.pagador===pagador)||grupos[0];
- if(!g)return aviso("Todavía no hay nada entregado para imprimir");
+ const grupos=gruposPagador(ps); let g=grupos.find(x=>x.pagador===pagador)||grupos[0];
+ if(!g){const consumo=ps.reduce((a,p)=>a+Number(p.total||0),0),propina=ps.reduce((a,p)=>a+Number(p.propina||0),0);
+  g={pagador:pagador||pagadorDe(ps[0]),nombres:[...new Set(ps.map(p=>p.nombre))],entregados:ps,consumo,propina,total:consumo+propina,forma:ps.map(formaPago).find(Boolean)||""}}
  const factura=facturaDe(g.entregados);
  const detalle=g.entregados.map(p=>`<div class="b">${esc(p.nombre)}</div>`+
    String(p.platillos||"").split(";").map(x=>x.trim()).filter(Boolean).map(i=>`<div>${esc(i)}</div>`).join("")+
@@ -515,7 +523,7 @@ async function enviarApartadoFactura(btn){
  if(!ticket){aviso("Escribe la referencia o ticket de tu nota");return}
  if(!ocupado(btn,"Enviando…"))return;
  let base="[MUESTRA]";
- try{const r=await post({accion:"miPedido",folio:ticket});const c=(r.pedido||r).cambioSolicitado;if(c)base=String(c).replace(/\s*· FACTURA:.*$/,"")}catch(e){}
+ try{const r=await post({accion:"miPedido",folio:ticket});if(!r.ok&&!(r.pedido||r).folio){btn.disabled=false;btn.textContent="Enviar solicitud de factura";return aviso("Referencia no encontrada, revisa tu ticket")}const c=(r.pedido||r).cambioSolicitado;if(c)base=String(c).replace(/\s*· FACTURA:.*$/,"")}catch(e){btn.disabled=false;btn.textContent="Enviar solicitud de factura";return aviso("No se pudo conectar, inténtalo otra vez")}
  const r=await post({accion:"solicitudCambio",folio:ticket,texto:base+" · FACTURA: "+factura+" · REF: Mesa "+mesaFac+" / Ticket "+ticket+(pagador?" / Pagador "+pagador.replace(/[·\]]/g,""):"")});
  if(r&&r.ok===false){btn.disabled=false;btn.textContent="Enviar solicitud de factura";aviso("No se pudo enviar, revisa la referencia e inténtalo otra vez");return}
  $("app").innerHTML=`<div class="panel" style="max-width:640px;margin:0 auto"><div class="order">
@@ -551,7 +559,7 @@ async function vistaTicket(){
    ${factura?`<p style="background:#e8f5e9;padding:12px;border-radius:10px"><b>🧾 Factura solicitada</b><br>${esc(factura)}</p>`:""}
    <p style="text-align:center">Gracias por su visita<br><span style="color:#555">Muestra · este ticket no es factura</span></p>
   </div>
-  ${cfg().impresora?`<button class="dark big" style="margin:10px 0" onclick="imprimirNota('${folios.join(",")}','${esc(g.pagador)}','Mesa ${ps[0].mesa}')">🖨 Imprimir nota/ticket cuenta</button>`:""}
+  ${cfg().impresora?`<button class="dark big" style="margin:10px 0" onclick="imprimirNota('${folios.join(",")}','${q(g.pagador)}','Mesa ${ps[0].mesa}')">🖨 Imprimir nota/ticket cuenta</button>`:""}
   ${!cfg().facturacion||factura?"":`<a href="?factura=1&mesa=${ps[0].mesa}&ticket=${folios[0]}&pagador=${encodeURIComponent(g.pagador)}"><button class="add big">🧾 Solicitar factura</button></a>`}
  </div>`;
 }
@@ -592,7 +600,7 @@ function espera(p){const t=fechaOk(p);if(isNaN(t))return"";const m=Math.max(0,Ma
 const BEBIDAS=["Agua de horchata","Agua de jamaica","Coca-Cola","Pepsi","Jarritos","Boing","Agua mineral"];
 function partesPedido(p){const items=String(p.platillos||"").split(";").map(x=>x.trim()).filter(Boolean);return{bebidas:items.filter(i=>BEBIDAS.some(b=>i.includes(b))),comida:items.filter(i=>!BEBIDAS.some(b=>i.includes(b)))}}
 function bebidasListas(p){let local=false;try{local=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]").includes(p.folio)}catch(e){}return local||String(p.cambioSolicitado||"").includes("BEBIDAS ENTREGADAS")}
-async function entregarBebidas(folio,btn){if(!ocupado(btn,"Guardando…"))return;let a=[];try{a=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]")}catch(e){}a=[...new Set([...a,folio])];localStorage.setItem("muestra_bebidas",JSON.stringify(a));await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] BEBIDAS ENTREGADAS por "+miMesero.nombre});aviso("🥤 Bebidas entregadas");cargarPanel()}
+async function entregarBebidas(folio,btn){if(!ocupado(btn,"Guardando…"))return;let a=[];try{a=JSON.parse(localStorage.getItem("muestra_bebidas")||"[]")}catch(e){}a=[...new Set([...a,folio])];localStorage.setItem("muestra_bebidas",JSON.stringify(a));const prev=String((pedidos.find(p=>p.folio===folio)||{}).cambioSolicitado||"");const texto=prev&&!prev.includes("BEBIDAS ENTREGADAS")?prev+" · BEBIDAS ENTREGADAS por "+miMesero.nombre:"[MUESTRA] BEBIDAS ENTREGADAS por "+miMesero.nombre;try{await post({accion:"solicitudCambio",folio,texto})}catch(e){}aviso("🥤 Bebidas entregadas");cargarPanel()}
 function esBebidaItem(i){return BEBIDAS.some(b=>String(i).includes(b))}
 function splitTop(t){const out=[];let d=0,cur="";for(const ch of String(t)){if(ch==="(")d++;if(ch===")")d--;if(ch===","&&d===0){out.push(cur.trim());cur=""}else cur+=ch}if(cur.trim())out.push(cur.trim());return out}
 function platosDePedido(p){const m=String(p.nota||"").match(/PLATOS:\s*(.+)$/);if(!m)return[];
@@ -654,7 +662,7 @@ function pintarPanel(){
    `<div class="order"><h3>Cambiar asignación</h3><p>Elige qué mesero atiende cada mesa. En la muestra el cambio se guarda en este teléfono del dueño; al instalarse queda para todos.</p>`+
    Array.from({length:TOTAL_MESAS},(_,i)=>i+1).map(t=>`<label style="display:flex;gap:8px;align-items:center;padding:4px 0">Mesa ${t}<select style="width:auto;margin:0" onchange="guardarAsignacion(${t},this.value)">${MESEROS.map(m=>`<option value="${m.id}" ${meseroDeMesa(t).id===m.id?"selected":""}>${m.nombre}</option>`).join("")}</select></label>`).join("")+`</div>`;return}
  if(esCocina||tab==="cocina"){
-   c.innerHTML=`<div class="grid">${activos.map(p=>tarjetaPedido(p)).join("")||"<p>Sin pedidos activos.</p>"}</div>
+   c.innerHTML=`<div class="grid">${activos.filter(p=>p.estado!=="Listo").map(p=>tarjetaPedido(p)).join("")||"<p>Sin pedidos en cocina.</p>"}</div>
    <h2>Listos para llevar</h2>${pedidos.filter(p=>p.estado==="Listo").map(p=>tarjetaPedido(p)).join("")||"<p>Ninguno.</p>"}`;return}
  if(tab==="hoja"){
    const fila=p=>`<tr><td>${esc(fechaOk(p).toLocaleTimeString("es-MX",{hour:"2-digit",minute:"2-digit"}))}</td><td>${p.mesa}</td><td>${esc(p.nombre)}</td><td>${esc(p.platillos)}${p.nota?"<br>"+esc(String(p.nota).replace("[MUESTRA]","")):""}</td><td>${pesos(p.total)}</td><td>${pesos(p.propina)}</td><td>${formaPago(p)||(cuentaPedida(p)?"Cuenta pedida · Por cobrar":"")}</td><td>${esc(p.estado)}</td></tr>`;
@@ -716,9 +724,9 @@ function pedirCuentaMesa(m,btn){
  if(!grupos.length){aviso("Todavía no hay nada entregado en esta mesa");return}
  modal(`<h2>🧾 Pedir la cuenta · Mesa ${m}</h2><p style="font-size:19px">¿Quién paga y cómo va a pagar?</p>
  ${grupos.map(g=>`<div style="border:2px solid #ddd;border-radius:12px;padding:10px;margin:8px 0"><p style="font-size:20px;margin:4px 0"><b>Paga ${esc(g.pagador)}</b> · ${pesos(g.total)}<br><span style="font-size:16px">Cubre: ${g.nombres.map(esc).join(", ")}</span></p>
- ${g.cuentaPedida?`<b>Cuenta ya pedida · Pagará con ${esc(g.forma)}</b>`:[["🙋 Efectivo con mesero","Efectivo con mesero"],["💳 Tarjeta en mesa","Tarjeta en mesa"],["📲 Transferencia","Transferencia"],["🧾 Pagar en caja","Pagar en caja"]].map(o=>`<button class="dark big" style="min-height:56px;font-size:19px;margin:5px 0;width:100%" onclick="confirmarCuentaMesa('${g.entregados[0].folio}','${o[1]}','${esc(g.pagador)}',this)">${o[0]}</button>`).join("")}</div>`).join("")}
+ ${g.cuentaPedida?`<b>Cuenta ya pedida · Pagará con ${esc(g.forma)}</b>`:[["🙋 Efectivo con mesero","Efectivo con mesero"],["💳 Tarjeta en mesa","Tarjeta en mesa"],["📲 Transferencia","Transferencia"],["🧾 Pagar en caja","Pagar en caja"]].map(o=>`<button class="dark big" style="min-height:56px;font-size:19px;margin:5px 0;width:100%" onclick="confirmarCuentaMesa('${g.entregados[0].folio}','${o[1]}','${q(g.pagador)}',this)">${o[0]}</button>`).join("")}</div>`).join("")}
  <button class="ghost big" onclick="this.closest('.modal').remove()">Cancelar</button>`)}
-async function confirmarCuentaMesa(folio,forma,pagador,btn){if(!ocupado(btn,"Pidiendo cuenta…"))return;document.querySelectorAll(".modal button").forEach(b=>b.disabled=true);await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CUENTA PEDIDA · PAGADOR: "+pagador+" · PAGARA CON: "+forma});document.querySelector(".modal")?.remove();aviso("Cuenta pedida · Paga "+pagador+" · "+forma+". El dueño cobra.");cargarPanel()}
+async function confirmarCuentaMesa(folio,forma,pagador,btn){if(!ocupado(btn,"Pidiendo cuenta…"))return;document.querySelectorAll(".modal button").forEach(b=>b.disabled=true);const prev=String((pedidos.find(p=>p.folio===folio)||{}).cambioSolicitado||"");const fac=prev.match(/FACTURA:\s*(.+)$/);let r;try{r=await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] CUENTA PEDIDA · PAGADOR: "+pagador+" · PAGARA CON: "+forma+(fac?" · FACTURA: "+fac[1]:"")})}catch(e){r={ok:false}}if(r&&r.ok===false){document.querySelectorAll(".modal button").forEach(b=>b.disabled=false);return aviso("No se pudo pedir la cuenta, inténtalo otra vez")}document.querySelector(".modal")?.remove();aviso("Cuenta pedida · Paga "+pagador+" · "+forma+". El dueño cobra.");cargarPanel()}
 function formaPago(p){const t=String(p.cambioSolicitado||"");const m=t.match(/PAGARA CON:\s*([^·\]]+)/)||t.match(/PAGO:\s*([^·\]]+)/);return m?m[1].trim():""}
 function instruccionPago(f){f=String(f||"");if(f.includes("Tarjeta"))return"💳 Llevar la terminal a la mesa";if(f.includes("Efectivo con mesero"))return"🙋 Llevar la cuenta en su carpetita";if(f.includes("Transferencia"))return"📲 Esperar la transferencia";if(f.includes("caja"))return"🧾 El cliente paga en caja";return""}
 function cajaCuenta(u,ps){
@@ -735,31 +743,32 @@ function cajaCuenta(u,ps){
    :`<p style="font-size:20px;font-weight:800">Cuenta pedida · Esperando que el cliente o el mesero elija la forma de pago</p>`}
   ${facturaDe(g.entregados)?`<p style="background:#e8f5e9;padding:12px;border-radius:10px;font-size:18px"><b>🧾 Factura solicitada</b><br>${esc(facturaDe(g.entregados))}<br><span style="color:#555">Muestra: todavía no se timbra.</span></p>`:""}
   <div class="row" style="margin:8px 0">
-   ${cfg().impresora?`<button class="ghost grow" style="min-height:60px;font-size:19px;font-weight:800" onclick="imprimirNota('${g.entregados.map(p=>p.folio).join(",")}','${esc(g.pagador)}','${esc(etiqueta)}')">🖨 Imprimir nota/ticket cuenta</button>`:""}
-   <button class="ghost grow" style="min-height:60px;font-size:19px;font-weight:800" onclick="window.open('?ticket=${g.entregados.map(p=>p.folio).join(",")}&mesa=${ps[0].mesa}&pagador='+encodeURIComponent('${esc(g.pagador)}'),'_blank')">🧾 Ver ticket</button>
-   ${!cfg().facturacion||facturaDe(g.entregados)?"":`<button class="ghost grow" style="min-height:60px;font-size:19px;font-weight:800" onclick="window.open('?factura=1&mesa=${ps[0].mesa}&ticket=${g.entregados[0].folio}&pagador='+encodeURIComponent('${esc(g.pagador)}'),'_blank')">🧾 Solicitar factura</button>`}
+   ${cfg().impresora?`<button class="ghost grow" style="min-height:60px;font-size:19px;font-weight:800" onclick="imprimirNota('${g.entregados.map(p=>p.folio).join(",")}','${q(g.pagador)}','${q(etiqueta)}')">🖨 Imprimir nota/ticket cuenta</button>`:""}
+   <button class="ghost grow" style="min-height:60px;font-size:19px;font-weight:800" onclick="window.open('?ticket=${g.entregados.map(p=>p.folio).join(",")}&mesa=${ps[0].mesa}&pagador='+encodeURIComponent('${q(g.pagador)}'),'_blank')">🧾 Ver ticket</button>
+   ${!cfg().facturacion||facturaDe(g.entregados)?"":`<button class="ghost grow" style="min-height:60px;font-size:19px;font-weight:800" onclick="window.open('?factura=1&mesa=${ps[0].mesa}&ticket=${g.entregados[0].folio}&pagador='+encodeURIComponent('${q(g.pagador)}'),'_blank')">🧾 Solicitar factura</button>`}
   </div>
   ${g.pendientes?`<p style="font-size:19px;font-weight:800">Faltan ${g.pendientes} pedido(s) de este pagador por entregar antes de cobrar.</p>`
-   :(g.cuentaPedida&&g.forma)?`<button class="dark" style="min-height:68px;font-size:24px;width:100%" onclick="cobrarPagador('${g.entregados.map(p=>p.folio).join(",")}','${esc(g.forma)}','${esc(g.pagador)}',this)">🧾 Cobrar ${pesos(g.total)} · ${esc(g.pagador)}</button>`:""}
+   :(g.cuentaPedida&&g.forma)?`<button class="dark" style="min-height:68px;font-size:24px;width:100%" onclick="cobrarPagador('${g.entregados.map(p=>p.folio).join(",")}','${q(g.forma)}','${q(g.pagador)}',this)">🧾 Cobrar ${pesos(g.total)} · ${esc(g.pagador)}</button>`:""}
  </div>`).join("")}</div>`;
 }
 async function cobrarPagador(foliosCsv,forma,pagador,btn){
  if(!forma){aviso("El cliente o el mesero todavía no elige la forma de pago");return}
  if(!ocupado(btn,"Guardando…"))return;
  for(const folio of foliosCsv.split(",")){
-   await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] PAGO: "+forma+" · PAGADOR: "+pagador});
+   const prev=String((pedidos.find(p=>p.folio===folio)||{}).cambioSolicitado||"");const fac=prev.match(/FACTURA:\s*(.+)$/);
+   await post({accion:"solicitudCambio",folio,texto:"[MUESTRA] PAGO: "+forma+" · PAGADOR: "+pagador+(fac?" · FACTURA: "+fac[1]:"")});
    const r=await post({accion:"estado",token:clave,folio,estado:"Cobrado"});
    if(r&&r.ok===false){aviso("No se pudo guardar, inténtalo otra vez");cargarPanel();return}
  }
  aviso("✓ Cobrado a "+pagador+" · "+forma);cargarPanel();
 }
-async function estado(folio,nuevo,btn){if(btn&&!ocupado(btn,"Guardando…"))return;const r=await post({accion:"estado",token:clave,folio,estado:nuevo});aviso(r&&r.ok===false?"No se pudo guardar, inténtalo otra vez":"✓ "+nuevo);cargarPanel()}
-async function responder(folio,aprobado,btn){if(btn&&!ocupado(btn,"Guardando…"))return;await post({accion:"responderCambio",token:clave,folio,aprobado});aviso(aprobado?"✓ Atendido":"Rechazado");cargarPanel()}
+async function estado(folio,nuevo,btn){if(btn&&!ocupado(btn,"Guardando…"))return;let r;try{r=await post({accion:"estado",token:clave,folio,estado:nuevo})}catch(e){r={ok:false}}aviso(r&&r.ok===false?"No se pudo guardar, inténtalo otra vez":"✓ "+nuevo);cargarPanel()}
+async function responder(folio,aprobado,btn){if(btn&&!ocupado(btn,"Guardando…"))return;let r;try{r=await post({accion:"responderCambio",token:clave,folio,aprobado})}catch(e){r={ok:false}}aviso(r&&r.ok===false?"No se pudo guardar, inténtalo otra vez":aprobado?"✓ Atendido":"Rechazado");cargarPanel()}
 async function limpiarPruebas(){
  confirmarPropio("¿Limpiar las pruebas de la muestra?",async()=>{
  for(const p of pedidos.filter(p=>!["Cancelado","Cobrado"].includes(p.estado)))
    await post({accion:"estado",token:clave,folio:p.folio,estado:"Cancelado"});
- conocidos.clear();cargarPanel();aviso("Pruebas limpias")});
+ conocidos.clear();localStorage.removeItem("muestra_grupo");localStorage.removeItem("muestra_bebidas");unirAbierto=false;cargarPanel();aviso("Pruebas limpias")});
 }
 if(esTicket)vistaTicket();else if(esFactura)vistaFactura();else if(esCliente)vistaCliente();else vistaPanel();
 </script></body></html>
